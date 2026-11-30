@@ -228,6 +228,16 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
 
 /* ---- 批量禁用弹窗 ---- */
 .ecp-batch-modal { width:min(560px, 92vw); }
+/* 批量弹窗顶部：全部启用 / 全部禁用 */
+.ecp-batch-all {
+  display:flex; align-items:center; gap:8px;
+  padding:8px 14px 4px;
+}
+.ecp-batch-all-label { font-size:12px; color:#8f9aab; margin-right:2px; }
+.ecp-batch-all-off {
+  background:#5a2f2f; color:#f0c8c8; border:1px solid #7a3d3d;
+}
+.ecp-batch-all-off:hover { background:#6b3a3a; border-color:#8f4a4a; }
 .ecp-batch-list { overflow-y:auto; padding:6px 14px 10px; }
 .ecp-batch-row {
   display:flex; align-items:center; gap:8px;
@@ -3691,6 +3701,11 @@ function openBatchToggle(editorComp) {
       <b>复制</b> 把该类型的输出格式拷到剪贴板。<br>
       <b>已是目标状态的词块不会变更</b>；复制会跳过已禁用的词块。
     </div>
+    <div class="ecp-batch-all">
+      <span class="ecp-batch-all-label">全部设为</span>
+      <button class="ecp-bar-btn" data-act="all-enable">全部启用</button>
+      <button class="ecp-bar-btn ecp-batch-all-off" data-act="all-disable">全部禁用</button>
+    </div>
     <div class="ecp-batch-list"></div>
     <div class="ecp-modal-foot ecp-batch-foot">
       <button class="ecp-bar-btn" data-act="save">确定</button>
@@ -3708,6 +3723,9 @@ function openBatchToggle(editorComp) {
 
   // mode: null=不处理 | "disable"=禁用 | "enable"=启用
   const state = new Map(keys.map((k) => [k, null]));
+  // 每行的刷新函数：cat → (mode)=>void
+  // 「全部启用/全部禁用」要一次性刷新所有行的三态高亮
+  const refreshers = new Map();
 
   keys.forEach((cat) => {
     const g = groups.get(cat);
@@ -3750,6 +3768,11 @@ function openBatchToggle(editorComp) {
       });
       return b;
     });
+    // 供「全部启用/全部禁用」调用
+    refreshers.set(cat, (mode) => {
+      state.set(cat, mode);
+      btns.forEach((x, i) => x.classList.toggle("ecp-on", opts[i][2] === mode));
+    });
     seg.append(...btns);
     row.appendChild(seg);
 
@@ -3773,6 +3796,23 @@ function openBatchToggle(editorComp) {
     row.appendChild(cp);
 
     listEl.appendChild(row);
+  });
+
+  // ── 全部启用 / 全部禁用 ──
+  // 只是把所有行的三态设为同一个目标，**不立即改动词块**，
+  // 仍要点「确定」才应用 —— 这样用户可以先整体全选、再单独回调某几行。
+  const setAll = (mode) => {
+    for (const refresh of refreshers.values()) refresh(mode);
+  };
+  box.querySelector('[data-act="all-enable"]').addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setAll("enable");
+  });
+  box.querySelector('[data-act="all-disable"]').addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setAll("disable");
   });
 
   box.querySelector('[data-act="save"]').addEventListener("mousedown", async (e) => {
