@@ -25,7 +25,7 @@ async def status(request: web.Request) -> web.Response:
         "custom_count": custom_dict.count(),
         "categories": {str(k): v for k, v in CATEGORY_META.items()},
         "translate_backends": [],  # 二期填充，前端据此动态渲染
-        "version": "0.23.0-demo",
+        "version": "0.24.0-demo",
     })
 
 
@@ -770,3 +770,84 @@ async def format_prompt(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": f"格式化失败：{exc}"}, status=400)
 
     return web.json_response({"ok": True, "text": out})
+
+
+# ---------------- 角色库（animadex.net 代理） ----------------
+#
+# 为什么不直接让前端调 animadex：
+#   浏览器跨域请求会被 CORS 拦（响应没有 Access-Control-Allow-Origin）。
+#   这里由后端转发，顺便做短时缓存，避免用户连续翻页时把上游打爆。
+
+_ANIMADEX = "https://animadex.net"
+_CHAR_CACHE: dict[str, tuple[float, dict]] = {}
+_CHAR_CACHE_TTL = 300.0   # 5 分钟
+
+
+async def _animadex_get(path: str, params: dict) -> dict:
+    """请求 animadex 的接口（带进程内短时缓存）。"""
+    import time as _t
+
+    from aiohttp import ClientSession
+
+    qs = "&".join(f"{k}={v}" for k, v in params.items()
+                  if v not in (None, "", []))
+    url = f"{_ANIMADEX}{path}" + (f"?{qs}" if qs else "")
+    now = _t.time()
+    hit = _CHAR_CACHE.get(url)
+    if hit and now - hit[0] < _CHAR_CACHE_TTL:
+        return hit[1]
+
+    async with ClientSession(timeout=__import__("aiohttp").ClientTimeout(total=20)) as sess:
+        async with sess.get(url, headers={"User-Agent": "EasyCNPrompt/1.0"}) as r:
+            if r.status != 200:
+                text = (await r.text())[:200]
+                raise RuntimeError(f"上游返回 {r.status}：{text}")
+            data = await r.json()
+
+    _CHAR_CACHE[url] = (now, data)
+    if len(_CHAR_CACHE) > 60:
+        # 简单的容量控制：清掉最早的一半
+        for k in sorted(_CHAR_CACHE, key=lambda k: _CHAR_CACHE[k][0])[:30]:
+            _CHAR_CACHE.pop(k, None)
+    return data
+
+
+@ROUTES.get("/easy_cn_prompt/characters/search")
+async def characters_search(request: web.Request) -> web.Response:
+    """搜索角色（转发 animadex）。
+
+    参数：q / sort / page / copyright / hair_color / hair_length
+         / eye_color / gender
+    返回：{ok, total, page, pages, results:[...]}
+    """
+    try:
+        params = {k: request.query.get(k, "") for k in
+                  ("q", "sort", "page", "copyright", "hair_color",
+                   "hair_length", "eye_color", "gender")}
+        params["sort"] = params["sort"] or "count"
+        params["page"] = params["page"] or "1"
+        data = await _animadex_get("/api/characters/search", params)
+    except Exception as exc:  # noqa: BLE001
+        return web.json_response(
+            {"ok": False, "error": f"获取角色失败：{exc}"}, status=502)
+
+    return web.json_response({
+        "ok": True,
+        "total": data.get("total", 0),
+        "page": data.get("page", 1),
+        "pages": data.get("pages", 1),
+        "results": data.get("results", []),
+    })
+
+
+@ROUTES.get("/easy_cn_prompt/characters/facets")
+async def characters_facets(request: web.Request) -> web.Response:
+    """取筛选项（作品 / 发色 / 发长 / 瞳色 / 性别）。"""
+    try:
+        data = await _animadex_get("/api/characters/facets", {})
+    except Exception as exc:  # noqa: BLE001
+        return web.json_response(
+            {"ok": False, "error": f"获取筛选项失败：{exc}"}, status=502)
+    return web.json_response({"ok": True,
+                              "total": data.get("total", 0),
+                              "facets": data.get("facets", {})})

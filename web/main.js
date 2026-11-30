@@ -207,6 +207,77 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
 }
 .ecp-sec-foot { display:flex; gap:8px; padding:8px 0 4px; }
 
+/* ---- 角色选择弹窗 ---- */
+.ecp-char-modal {
+  width:min(1000px, 94vw); height:min(820px, 92vh);
+}
+.ecp-char-bar {
+  display:flex; gap:8px; align-items:center; padding:10px 14px 6px;
+}
+.ecp-char-q {
+  flex:1 1 auto; background:#2b313b; color:#e6e9ee;
+  border:1px solid #3a4150; border-radius:4px; padding:6px 10px;
+  font-size:13px; font-family:inherit;
+}
+.ecp-char-q:focus { outline:none; border-color:#5b8dd6; }
+
+.ecp-char-filters { padding:4px 14px 8px; max-height:150px; overflow-y:auto; }
+.ecp-char-facet { margin-bottom:4px; }
+.ecp-char-facet > summary {
+  cursor:pointer; font-size:12px; color:#9aa3b2; padding:3px 0;
+  list-style:none; user-select:none;
+}
+.ecp-char-facet > summary::-webkit-details-marker { display:none; }
+.ecp-char-facet > summary::before { content:"▸ "; color:#6b7480; }
+.ecp-char-facet[open] > summary::before { content:"▾ "; }
+.ecp-char-facet-vals { display:flex; flex-wrap:wrap; gap:4px; padding:4px 0 6px; }
+.ecp-char-chip {
+  background:#2b313b; color:#9aa3b2; border:1px solid #3a4150;
+  border-radius:10px; padding:2px 9px; font-size:11px; cursor:pointer;
+  font-family:inherit;
+}
+.ecp-char-chip:hover { border-color:#5b78a8; color:#cfd8e6; }
+.ecp-char-chip.ecp-on { background:#3f5271; color:#e6ecf7; border-color:#5b8dd6; }
+
+.ecp-char-grid {
+  flex:1 1 auto; overflow-y:auto; padding:6px 14px 10px;
+  display:grid; grid-template-columns:repeat(auto-fill, minmax(122px, 1fr));
+  gap:10px; align-content:flex-start;
+}
+.ecp-char-loading, .ecp-char-error {
+  grid-column:1 / -1; text-align:center; color:#7b8496;
+  font-size:12.5px; padding:30px 10px; line-height:1.7;
+}
+.ecp-char-error { color:#d68a8a; }
+.ecp-char-card {
+  border:1px solid #333a47; border-radius:6px; overflow:hidden;
+  background:#242a34; cursor:pointer; transition:border-color .1s, transform .1s;
+}
+.ecp-char-card:hover { border-color:#5b78a8; transform:translateY(-1px); }
+.ecp-char-card.ecp-selected { border-color:#5b8dd6; box-shadow:0 0 0 2px rgba(91,141,214,.35); }
+.ecp-char-pic {
+  width:100%; aspect-ratio:1/1; background:#1d222a;
+  display:flex; align-items:center; justify-content:center;
+  color:#5a6270; font-size:11px; overflow:hidden;
+}
+.ecp-char-pic img { width:100%; height:100%; object-fit:cover; display:block; }
+.ecp-char-meta { padding:5px 7px 6px; }
+.ecp-char-name {
+  font-size:12px; color:#dbe3ee; white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis;
+}
+.ecp-char-cp {
+  font-size:10.5px; color:#7b8496; white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; margin-top:1px;
+}
+.ecp-char-foot {
+  display:flex; align-items:center; justify-content:space-between;
+  gap:10px; padding:6px 14px; border-top:1px solid #3a4150;
+}
+.ecp-char-count { font-size:12px; color:#8f9aab; }
+.ecp-char-pager { display:flex; align-items:center; gap:8px; }
+.ecp-char-page { font-size:12px; color:#9aa3b2; font-variant-numeric:tabular-nums; }
+
 /* ---- 设置页：节点设置 ---- */
 .ecp-nodeset { padding:2px 0; }
 .ecp-nodeset-row {
@@ -1295,7 +1366,17 @@ export class ChunkEditor {
     this.barInfo.className = "ecp-bar-info";
     this.barInfo.textContent = "粘贴整段提示词会自动转成词块";
 
-    this.bar.append(btnClear, btnTrans, btnCls, btnCollect, btnSort, btnBatch, btnDicts, this.barInfo);
+    // 角色：打开 animadex 角色库，选中后把提示词填进编辑框
+    const btnChar = document.createElement("button");
+    btnChar.className = "ecp-bar-btn";
+    btnChar.textContent = "角色";
+    btnChar.title = "从 animadex 角色库（36,000+ 角色）选择，自动填入提示词";
+    btnChar.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      openCharacterPicker(this);
+    });
+
+    this.bar.append(btnClear, btnTrans, btnCls, btnCollect, btnSort, btnChar, btnBatch, btnDicts, this.barInfo);
     this.root.appendChild(this.bar);
 
     this.editor = document.createElement("div");
@@ -4449,6 +4530,336 @@ const ECP_SETTING_WIDGETS = ["base_model", "trans_model", "auto_comma", "mode"];
  *
  * 可重复调用（多次隐藏同一控件是安全的）。
  */
+
+
+/* ------------------------------------------------------------------ */
+/* 角色选择（数据来自 animadex.net，经后端代理）                        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 打开「角色选择」弹窗。
+ *
+ * 数据源：后端 /easy_cn_prompt/characters/search 转发 animadex.net
+ *   · 36,488 个角色（远超本地角色库）
+ *   · 每个角色都自带 trigger（提示词）和高清图
+ *   · 支持关键词搜索 + 作品/发色/发长/瞳色/性别筛选
+ *
+ * 选中后把提示词追加到编辑框（作为文本，随后可由既有的
+ * 逗号成块逻辑转成词块）。
+ */
+function openCharacterPicker(editorComp) {
+  closeCharPicker();
+
+  const wrap = document.createElement("div");
+  wrap.className = "ecp-modal-mask";
+  const box = document.createElement("div");
+  box.className = "ecp-modal ecp-char-modal";
+
+  box.innerHTML = `
+    <div class="ecp-modal-head">
+      <span>选择角色</span>
+      <button class="ecp-modal-close" title="关闭">×</button>
+    </div>
+
+    <div class="ecp-char-bar">
+      <input class="ecp-char-q" type="search" placeholder="搜索角色名 / 作品名…" autocomplete="off">
+      <button class="ecp-bar-btn" data-act="search">搜索</button>
+    </div>
+
+    <div class="ecp-char-filters"></div>
+
+    <div class="ecp-char-grid"></div>
+
+    <div class="ecp-char-foot">
+      <span class="ecp-char-count"></span>
+      <div class="ecp-char-pager">
+        <button class="ecp-bar-btn ecp-bar-ghost" data-act="prev">‹ 上一页</button>
+        <span class="ecp-char-page"></span>
+        <button class="ecp-bar-btn ecp-bar-ghost" data-act="next">下一页 ›</button>
+      </div>
+    </div>
+
+    <div class="ecp-modal-foot ecp-batch-foot">
+      <button class="ecp-bar-btn ecp-bar-ghost" data-act="apply-trigger">填入触发词</button>
+      <button class="ecp-bar-btn" data-act="apply-tags">填入触发词 + 特征</button>
+    </div>
+  `;
+  wrap.appendChild(box);
+  document.body.appendChild(wrap);
+  _charPickerEl = wrap;
+
+  const qEl = box.querySelector(".ecp-char-q");
+  const gridEl = box.querySelector(".ecp-char-grid");
+  const countEl = box.querySelector(".ecp-char-count");
+  const pageEl = box.querySelector(".ecp-char-page");
+  const filtersEl = box.querySelector(".ecp-char-filters");
+
+  const state = {
+    q: "",
+    page: 1,
+    pages: 1,
+    total: 0,
+    sort: "count",
+    filters: {},          // facet 名 → Set(值)
+    items: [],
+    selected: null,       // 当前选中的角色对象
+  };
+
+  const close = () => closeCharPicker();
+  box.querySelector(".ecp-modal-close").addEventListener("click", close);
+  wrap.addEventListener("mousedown", (e) => { if (e.target === wrap) close(); });
+
+  // ── 筛选项渲染（首次加载 facets 后）──
+  let facetsLoaded = false;
+  async function loadFacets() {
+    if (facetsLoaded) return;
+    facetsLoaded = true;
+    try {
+      const r = await fetch(`/${EXT}/characters/facets`);
+      const j = await r.json();
+      if (!j.ok) return;
+      renderFacets(j.facets || {});
+    } catch (e) {
+      LOG("读取角色筛选项失败", e);
+    }
+  }
+
+  const FACET_LABELS = {
+    copyright: "作品", hair_color: "发色", hair_length: "发长",
+    eye_color: "瞳色", gender: "性别",
+  };
+
+  function renderFacets(facets) {
+    filtersEl.innerHTML = "";
+    for (const [key, label] of Object.entries(FACET_LABELS)) {
+      const f = facets[key];
+      if (!f || !f.values?.length) continue;
+      const det = document.createElement("details");
+      det.className = "ecp-char-facet";
+      const sum = document.createElement("summary");
+      sum.textContent = label;
+      det.appendChild(sum);
+
+      const vals = document.createElement("div");
+      vals.className = "ecp-char-facet-vals";
+      for (const v of f.values) {
+        const b = document.createElement("button");
+        b.className = "ecp-char-chip";
+        b.textContent = v.label || v.value;
+        b.title = `${v.count ?? ""} 个`;
+        b.dataset.facet = key;
+        b.dataset.value = v.value;
+        b.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          const set = state.filters[key] || (state.filters[key] = new Set());
+          if (set.has(v.value)) set.delete(v.value);
+          else set.add(v.value);
+          b.classList.toggle("ecp-on", set.has(v.value));
+          state.page = 1;
+          load();
+        });
+        vals.appendChild(b);
+      }
+      det.appendChild(vals);
+      filtersEl.appendChild(det);
+    }
+  }
+
+  // ── 主加载 ──
+  async function load() {
+    gridEl.innerHTML = `<div class="ecp-char-loading">加载中…</div>`;
+    const p = new URLSearchParams();
+    if (state.q) p.set("q", state.q);
+    p.set("sort", state.sort);
+    p.set("page", String(state.page));
+    for (const [k, set] of Object.entries(state.filters)) {
+      for (const v of set) p.append(k, v);
+    }
+
+    try {
+      const r = await fetch(`/${EXT}/characters/search?${p.toString()}`);
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || "未知错误");
+      state.items = j.results || [];
+      state.total = j.total || 0;
+      state.pages = j.pages || 1;
+      renderGrid();
+    } catch (e) {
+      gridEl.innerHTML = "";
+      const err = document.createElement("div");
+      err.className = "ecp-char-error";
+      err.textContent = `加载失败：${e.message}（需要联网访问 animadex.net）`;
+      gridEl.appendChild(err);
+    }
+  }
+
+  function renderGrid() {
+    gridEl.innerHTML = "";
+    if (!state.items.length) {
+      gridEl.innerHTML = `<div class="ecp-char-loading">没有匹配的角色</div>`;
+      countEl.textContent = "0 个";
+      pageEl.textContent = "";
+      return;
+    }
+
+    for (const it of state.items) {
+      const card = document.createElement("div");
+      card.className = "ecp-char-card" + (state.selected?.slug === it.slug ? " ecp-selected" : "");
+
+      const pic = document.createElement("div");
+      pic.className = "ecp-char-pic";
+      if (it.thumb_url) {
+        const img = document.createElement("img");
+        img.loading = "lazy";
+        img.src = it.thumb_url;
+        img.alt = it.name || "";
+        img.addEventListener("error", () => {
+          pic.classList.add("ecp-noimg");
+          pic.textContent = "无图";
+        });
+        pic.appendChild(img);
+      } else {
+        pic.classList.add("ecp-noimg");
+        pic.textContent = "无图";
+      }
+
+      const meta = document.createElement("div");
+      meta.className = "ecp-char-meta";
+      const nm = document.createElement("div");
+      nm.className = "ecp-char-name";
+      nm.textContent = it.name || "";
+      const cp = document.createElement("div");
+      cp.className = "ecp-char-cp";
+      cp.textContent = it.copyright_name || it.copyright || "";
+      meta.append(nm, cp);
+
+      card.append(pic, meta);
+      card.title = it.trigger || it.name || "";
+      card.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        state.selected = it;
+        renderGrid();          // 刷新选中态
+        updateFoot();
+      });
+      gridEl.appendChild(card);
+    }
+
+    countEl.textContent = `共 ${state.total.toLocaleString()} 个角色`;
+    pageEl.textContent = `${state.page} / ${state.pages}`;
+    updateFoot();
+  }
+
+  function updateFoot() {
+    const t = box.querySelector('[data-act="apply-trigger"]');
+    const g = box.querySelector('[data-act="apply-tags"]');
+    const has = !!state.selected;
+    t.disabled = !has;
+    g.disabled = !has;
+    t.classList.toggle("ecp-bar-disabled", !has);
+    g.classList.toggle("ecp-bar-disabled", !has);
+  }
+
+  // ── 应用：把提示词写进编辑框 ──
+  function apply(mode) {
+    const it = state.selected;
+    if (!it) return;
+
+    const parts = [];
+    const push = (s) => {
+      String(s || "").split(",").map((x) => x.trim()).filter(Boolean)
+        .forEach((x) => { if (!parts.includes(x)) parts.push(x); });
+    };
+
+    push(it.trigger || it.name);
+    if (mode === "tags") {
+      // 特征标签：过滤掉与触发词重复的
+      for (const t of it.tags || []) push(t);
+    }
+
+    const text = parts.join(", ");
+    close();
+    if (!text) return;
+
+    // ★ 复用「粘贴」的落地方式（见 onPaste）★
+    //
+    // ① 先把纯文本**同步**插到编辑器末尾并写回 widget ——
+    //    保证即使马上去执行，输出里也有内容（不会出现空提示词）。
+    // ② 再异步把它升级成词块（走词库匹配 / 未收录标记）。
+    //
+    // ⚠️ 必须用 merge:false + replaceNode：
+    //    否则 convertText 会在末尾**再追加一遍**，
+    //    结果变成"纯文本 + 词块"重复两遍。
+    const ed = editorComp.editor;
+    // 与已有内容之间补一个分隔符
+    if (ed.textContent.trim()) {
+      const tail = ed.lastChild;
+      if (tail && tail.nodeType === Node.TEXT_NODE && !tail.textContent.endsWith(", ")) {
+        tail.textContent = tail.textContent.replace(/,\s*$/, "") + ", ";
+      } else {
+        ed.appendChild(document.createTextNode(", "));
+      }
+    }
+    setCaretEnd(ed);
+    const inserted = editorComp.insertRawText(text + ", ");
+    editorComp.syncToWidget(true);
+    editorComp.updateBarInfo();
+    editorComp.convertText(text, { merge: false, silent: false, replaceNode: inserted });
+
+    toast(mode === "tags" ? `已填入 ${it.name}（含特征）` : `已填入 ${it.name}`);
+  }
+
+  box.querySelector('[data-act="apply-trigger"]')
+    .addEventListener("mousedown", (e) => { e.preventDefault(); apply("trigger"); });
+  box.querySelector('[data-act="apply-tags"]')
+    .addEventListener("mousedown", (e) => { e.preventDefault(); apply("tags"); });
+
+  // ── 搜索 / 翻页 ──
+  const doSearch = () => {
+    state.q = qEl.value.trim();
+    state.page = 1;
+    load();
+  };
+  qEl.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") { e.preventDefault(); doSearch(); }
+    else if (e.key === "Escape") { e.preventDefault(); close(); }
+  });
+  box.querySelector('[data-act="search"]')
+    .addEventListener("mousedown", (e) => { e.preventDefault(); doSearch(); });
+
+  box.querySelector('[data-act="prev"]').addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    if (state.page <= 1) return;
+    state.page--; load();
+  });
+  box.querySelector('[data-act="next"]').addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    if (state.page >= state.pages) return;
+    state.page++; load();
+  });
+
+  updateFoot();
+  loadFacets();
+  load();
+  qEl.focus();
+}
+
+let _charPickerEl = null;
+
+function closeCharPicker() {
+  _charPickerEl?.remove();
+  _charPickerEl = null;
+}
+
+/** 把光标放到编辑器末尾 */
+function setCaretEnd(ed) {
+  const r = document.createRange();
+  r.selectNodeContents(ed);
+  r.collapse(false);
+  const s = window.getSelection();
+  s.removeAllRanges();
+  s.addRange(r);
+}
 
 /* ------------------------------------------------------------------ */
 /* 设置页：节点设置                                                     */
