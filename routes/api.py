@@ -25,7 +25,7 @@ async def status(request: web.Request) -> web.Response:
         "custom_count": custom_dict.count(),
         "categories": {str(k): v for k, v in CATEGORY_META.items()},
         "translate_backends": [],  # 二期填充，前端据此动态渲染
-        "version": "0.24.0-demo",
+        "version": "0.24.1-demo",
     })
 
 
@@ -789,8 +789,14 @@ async def _animadex_get(path: str, params: dict) -> dict:
 
     from aiohttp import ClientSession
 
-    qs = "&".join(f"{k}={v}" for k, v in params.items()
-                  if v not in (None, "", []))
+    # ★ 必须做 URL 编码 ★
+    # 筛选值里含空格（如 hair_color="blue hair"），
+    # 直接拼进 URL 会变成非法请求，上游解析失败 → 返回全量结果。
+    # 用 urlencode 统一处理（空格会编码成 %20）。
+    from urllib.parse import urlencode
+
+    clean = {k: v for k, v in params.items() if v not in (None, "", [])}
+    qs = urlencode(clean)
     url = f"{_ANIMADEX}{path}" + (f"?{qs}" if qs else "")
     now = _t.time()
     hit = _CHAR_CACHE.get(url)

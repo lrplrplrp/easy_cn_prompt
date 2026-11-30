@@ -209,7 +209,7 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
 
 /* ---- 角色选择弹窗 ---- */
 .ecp-char-modal {
-  width:min(1000px, 94vw); height:min(820px, 92vh);
+  width:min(1180px, 96vw); height:min(880px, 94vh);
 }
 .ecp-char-bar {
   display:flex; gap:8px; align-items:center; padding:10px 14px 6px;
@@ -221,16 +221,81 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
 }
 .ecp-char-q:focus { outline:none; border-color:#5b8dd6; }
 
-.ecp-char-filters { padding:4px 14px 8px; max-height:150px; overflow-y:auto; }
-.ecp-char-facet { margin-bottom:4px; }
-.ecp-char-facet > summary {
-  cursor:pointer; font-size:12px; color:#9aa3b2; padding:3px 0;
-  list-style:none; user-select:none;
+/* 筛选选项卡 */
+.ecp-char-tabs {
+  display:flex; gap:4px; padding:2px 14px 0; flex-wrap:wrap;
 }
-.ecp-char-facet > summary::-webkit-details-marker { display:none; }
-.ecp-char-facet > summary::before { content:"▸ "; color:#6b7480; }
-.ecp-char-facet[open] > summary::before { content:"▾ "; }
-.ecp-char-facet-vals { display:flex; flex-wrap:wrap; gap:4px; padding:4px 0 6px; }
+.ecp-char-tab {
+  position:relative;
+  background:transparent; color:#8f9aab; border:1px solid transparent;
+  border-bottom:2px solid transparent;
+  padding:5px 12px 4px; font-size:12px; cursor:pointer; font-family:inherit;
+  border-radius:4px 4px 0 0;
+}
+.ecp-char-tab:hover { color:#cfd8e6; background:#2b313b; }
+.ecp-char-tab.ecp-on {
+  color:#e6ecf7; background:#2b313b; border-bottom-color:#5b8dd6;
+}
+.ecp-char-tab-badge {
+  display:inline-block; min-width:15px; margin-left:5px; padding:0 4px;
+  background:#5b8dd6; color:#fff; border-radius:8px; font-size:10px;
+  line-height:15px; text-align:center; vertical-align:1px;
+}
+.ecp-char-tabpane {
+  padding:6px 14px 8px; border-bottom:1px solid #3a4150;
+  max-height:118px; overflow-y:auto;
+}
+.ecp-char-facet-vals { display:flex; flex-wrap:wrap; gap:4px; }
+.ecp-char-chip-clear {
+  background:transparent; color:#8f9aab; border-style:dashed;
+}
+.ecp-char-chip-clear:hover { color:#d68a8a; border-color:#8f4a4a; }
+
+/* 主体：左侧网格 + 右侧大图 */
+.ecp-char-body { flex:1 1 auto; display:flex; min-height:0; }
+.ecp-char-main {
+  flex:1 1 auto; display:flex; flex-direction:column; min-width:0;
+}
+.ecp-char-side {
+  flex:0 0 290px; border-left:1px solid #3a4150;
+  display:flex; flex-direction:column; padding:10px;
+  overflow-y:auto;
+}
+.ecp-char-big {
+  flex:0 0 auto; width:100%; aspect-ratio:3/4;   /* ★ 竖版 */
+  background:#1d222a; border:1px solid #333a47; border-radius:6px;
+  display:flex; align-items:center; justify-content:center;
+  overflow:hidden; color:#5a6270; font-size:11.5px; text-align:center;
+  padding:6px;
+}
+.ecp-char-big img {
+  width:100%; height:100%; object-fit:contain; display:block;
+}
+.ecp-char-side-info { padding:8px 2px 0; }
+.ecp-char-side-name {
+  font-size:14px; color:#e6ecf7; font-weight:600;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.ecp-char-side-cp { font-size:11.5px; color:#8f9aab; margin-top:2px; }
+.ecp-char-side-k {
+  font-size:11px; color:#6b7480; margin:10px 0 3px;
+  text-transform:uppercase; letter-spacing:.4px;
+}
+.ecp-char-side-v {
+  font-size:11.5px; color:#cfd8e6; line-height:1.6;
+  background:#2b313b; border-radius:4px; padding:5px 7px;
+  word-break:break-word;
+}
+.ecp-char-side-tags { display:flex; flex-wrap:wrap; gap:3px; }
+.ecp-char-side-tag {
+  font-size:10.5px; color:#9aa3b2; background:#2b313b;
+  border:1px solid #333a47; border-radius:3px; padding:1px 6px;
+}
+.ecp-char-side-link {
+  display:inline-block; margin-top:10px; font-size:11.5px;
+  color:#7fa8e0; text-decoration:none;
+}
+.ecp-char-side-link:hover { text-decoration:underline; }
 .ecp-char-chip {
   background:#2b313b; color:#9aa3b2; border:1px solid #3a4150;
   border-radius:10px; padding:2px 9px; font-size:11px; cursor:pointer;
@@ -240,9 +305,9 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
 .ecp-char-chip.ecp-on { background:#3f5271; color:#e6ecf7; border-color:#5b8dd6; }
 
 .ecp-char-grid {
-  flex:1 1 auto; overflow-y:auto; padding:6px 14px 10px;
-  display:grid; grid-template-columns:repeat(auto-fill, minmax(122px, 1fr));
-  gap:10px; align-content:flex-start;
+  flex:1 1 auto; overflow-y:auto; padding:8px 12px 10px;
+  display:grid; grid-template-columns:repeat(auto-fill, minmax(104px, 1fr));
+  gap:9px; align-content:flex-start;
 }
 .ecp-char-loading, .ecp-char-error {
   grid-column:1 / -1; text-align:center; color:#7b8496;
@@ -256,7 +321,7 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
 .ecp-char-card:hover { border-color:#5b78a8; transform:translateY(-1px); }
 .ecp-char-card.ecp-selected { border-color:#5b8dd6; box-shadow:0 0 0 2px rgba(91,141,214,.35); }
 .ecp-char-pic {
-  width:100%; aspect-ratio:1/1; background:#1d222a;
+  width:100%; aspect-ratio:3/4; background:#1d222a;   /* ★ 竖版 */
   display:flex; align-items:center; justify-content:center;
   color:#5a6270; font-size:11px; overflow:hidden;
 }
@@ -4566,17 +4631,30 @@ function openCharacterPicker(editorComp) {
       <button class="ecp-bar-btn" data-act="search">搜索</button>
     </div>
 
-    <div class="ecp-char-filters"></div>
+    <!-- 筛选：选项卡（原来是一堆折叠块，占地方而且要点两次） -->
+    <div class="ecp-char-tabs"></div>
+    <div class="ecp-char-tabpane"></div>
 
-    <div class="ecp-char-grid"></div>
-
-    <div class="ecp-char-foot">
-      <span class="ecp-char-count"></span>
-      <div class="ecp-char-pager">
-        <button class="ecp-bar-btn ecp-bar-ghost" data-act="prev">‹ 上一页</button>
-        <span class="ecp-char-page"></span>
-        <button class="ecp-bar-btn ecp-bar-ghost" data-act="next">下一页 ›</button>
+    <div class="ecp-char-body">
+      <div class="ecp-char-main">
+        <div class="ecp-char-grid"></div>
+        <div class="ecp-char-foot">
+          <span class="ecp-char-count"></span>
+          <div class="ecp-char-pager">
+            <button class="ecp-bar-btn ecp-bar-ghost" data-act="prev">‹ 上一页</button>
+            <span class="ecp-char-page"></span>
+            <button class="ecp-bar-btn ecp-bar-ghost" data-act="next">下一页 ›</button>
+          </div>
+        </div>
       </div>
+
+      <!-- 右侧：选中角色的大图 -->
+      <aside class="ecp-char-side">
+        <div class="ecp-char-big">
+          <span class="ecp-char-big-empty">选中角色后显示大图</span>
+        </div>
+        <div class="ecp-char-side-info"></div>
+      </aside>
     </div>
 
     <div class="ecp-modal-foot ecp-batch-foot">
@@ -4592,7 +4670,13 @@ function openCharacterPicker(editorComp) {
   const gridEl = box.querySelector(".ecp-char-grid");
   const countEl = box.querySelector(".ecp-char-count");
   const pageEl = box.querySelector(".ecp-char-page");
-  const filtersEl = box.querySelector(".ecp-char-filters");
+  const tabsEl = box.querySelector(".ecp-char-tabs");
+  const paneEl = box.querySelector(".ecp-char-tabpane");
+  const bigEl = box.querySelector(".ecp-char-big");
+  const sideInfoEl = box.querySelector(".ecp-char-side-info");
+
+  // 最近一次拿到的 facets，选项卡切换时重渲染用
+  let lastFacets = {};
 
   const state = {
     q: "",
@@ -4618,7 +4702,8 @@ function openCharacterPicker(editorComp) {
       const r = await fetch(`/${EXT}/characters/facets`);
       const j = await r.json();
       if (!j.ok) return;
-      renderFacets(j.facets || {});
+      lastFacets = j.facets || {};
+      renderFacets(lastFacets);
     } catch (e) {
       LOG("读取角色筛选项失败", e);
     }
@@ -4629,40 +4714,97 @@ function openCharacterPicker(editorComp) {
     eye_color: "瞳色", gender: "性别",
   };
 
-  function renderFacets(facets) {
-    filtersEl.innerHTML = "";
-    for (const [key, label] of Object.entries(FACET_LABELS)) {
-      const f = facets[key];
-      if (!f || !f.values?.length) continue;
-      const det = document.createElement("details");
-      det.className = "ecp-char-facet";
-      const sum = document.createElement("summary");
-      sum.textContent = label;
-      det.appendChild(sum);
+  // 当前选中的筛选选项卡（默认第一个）
+  let activeTab = null;
 
-      const vals = document.createElement("div");
-      vals.className = "ecp-char-facet-vals";
-      for (const v of f.values) {
-        const b = document.createElement("button");
-        b.className = "ecp-char-chip";
-        b.textContent = v.label || v.value;
-        b.title = `${v.count ?? ""} 个`;
-        b.dataset.facet = key;
-        b.dataset.value = v.value;
-        b.addEventListener("mousedown", (e) => {
-          e.preventDefault();
-          const set = state.filters[key] || (state.filters[key] = new Set());
-          if (set.has(v.value)) set.delete(v.value);
-          else set.add(v.value);
-          b.classList.toggle("ecp-on", set.has(v.value));
-          state.page = 1;
-          load();
-        });
-        vals.appendChild(b);
+  /**
+   * 渲染筛选：**选项卡**切换。
+   *
+   * 原来是 5 个 <details> 折叠块，竖着堆了一大片，
+   * 而且要先点开再点选项（两次操作）。改成选项卡后：
+   *   · 一行放得下，点标签即切换
+   *   · 每类下面直接展开全部选项，一次点击就能选
+   */
+  function renderFacets(facets) {
+    tabsEl.innerHTML = "";
+    paneEl.innerHTML = "";
+
+    const avail = Object.keys(FACET_LABELS).filter(
+      (k) => facets[k]?.values?.length);
+    if (!avail.length) return;
+
+    if (!activeTab || !avail.includes(activeTab)) activeTab = avail[0];
+
+    for (const key of avail) {
+      const label = FACET_LABELS[key];
+      const b = document.createElement("button");
+      b.className = "ecp-char-tab" + (key === activeTab ? " ecp-on" : "");
+      b.textContent = label;
+      // 已选数量角标
+      const n = state.filters[key]?.size || 0;
+      if (n) {
+        const badge = document.createElement("span");
+        badge.className = "ecp-char-tab-badge";
+        badge.textContent = String(n);
+        b.appendChild(badge);
       }
-      det.appendChild(vals);
-      filtersEl.appendChild(det);
+      b.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        activeTab = key;
+        renderFacets(lastFacets);
+      });
+      tabsEl.appendChild(b);
     }
+
+    // 当前选项卡的选项
+    const f = facets[activeTab];
+    const vals = document.createElement("div");
+    vals.className = "ecp-char-facet-vals";
+
+    const clear = document.createElement("button");
+    clear.className = "ecp-char-chip ecp-char-chip-clear";
+    clear.textContent = "清除本类";
+    clear.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      state.filters[activeTab] = new Set();
+      state.page = 1;
+      load();
+      renderFacets(lastFacets);
+    });
+    vals.appendChild(clear);
+
+    for (const v of f.values) {
+      const b = document.createElement("button");
+      b.className = "ecp-char-chip";
+      b.textContent = v.label || v.value;
+      b.title = `${v.count ?? ""} 个`;
+      b.dataset.facet = activeTab;
+      b.dataset.value = v.value;
+      if (state.filters[activeTab]?.has(v.value)) b.classList.add("ecp-on");
+      b.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        const set = state.filters[activeTab] || (state.filters[activeTab] = new Set());
+        if (set.has(v.value)) set.delete(v.value);
+        else set.add(v.value);
+        b.classList.toggle("ecp-on", set.has(v.value));
+        // 角标同步
+        const tab = [...tabsEl.querySelectorAll(".ecp-char-tab")]
+          .find((t) => t.textContent.startsWith(FACET_LABELS[activeTab]));
+        if (tab) {
+          tab.querySelector(".ecp-char-tab-badge")?.remove();
+          if (set.size) {
+            const badge = document.createElement("span");
+            badge.className = "ecp-char-tab-badge";
+            badge.textContent = String(set.size);
+            tab.appendChild(badge);
+          }
+        }
+        state.page = 1;
+        load();
+      });
+      vals.appendChild(b);
+    }
+    paneEl.appendChild(vals);
   }
 
   // ── 主加载 ──
@@ -4739,6 +4881,7 @@ function openCharacterPicker(editorComp) {
         e.preventDefault();
         state.selected = it;
         renderGrid();          // 刷新选中态
+        renderSide();          // 刷新右侧大图
         updateFoot();
       });
       gridEl.appendChild(card);
@@ -4747,6 +4890,81 @@ function openCharacterPicker(editorComp) {
     countEl.textContent = `共 ${state.total.toLocaleString()} 个角色`;
     pageEl.textContent = `${state.page} / ${state.pages}`;
     updateFoot();
+  }
+
+  /** 右侧面板：选中角色的大图 + 触发词 / 特征摘要 */
+  function renderSide() {
+    const it = state.selected;
+    if (!it) {
+      bigEl.innerHTML = `<span class="ecp-char-big-empty">选中角色后显示大图</span>`;
+      sideInfoEl.innerHTML = "";
+      return;
+    }
+
+    bigEl.innerHTML = "";
+    const url = it.img_url || it.thumb_url;
+    if (url) {
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = it.name || "";
+      img.addEventListener("error", () => {
+        // 大图挂了就退回缩略图
+        if (it.thumb_url && img.src !== it.thumb_url) {
+          img.src = it.thumb_url;
+        } else {
+          bigEl.innerHTML = `<span class="ecp-char-big-empty">大图加载失败</span>`;
+        }
+      });
+      bigEl.appendChild(img);
+    } else {
+      bigEl.innerHTML = `<span class="ecp-char-big-empty">该角色暂无图片</span>`;
+    }
+
+    sideInfoEl.innerHTML = "";
+    const nm = document.createElement("div");
+    nm.className = "ecp-char-side-name";
+    nm.textContent = it.name || "";
+    const cp = document.createElement("div");
+    cp.className = "ecp-char-side-cp";
+    cp.textContent = it.copyright_name || it.copyright || "";
+    sideInfoEl.append(nm, cp);
+
+    // 触发词
+    if (it.trigger) {
+      const t = document.createElement("div");
+      t.className = "ecp-char-side-k";
+      t.textContent = "触发词";
+      const v = document.createElement("div");
+      v.className = "ecp-char-side-v";
+      v.textContent = it.trigger;
+      sideInfoEl.append(t, v);
+    }
+
+    // 特征标签
+    if (it.tags?.length) {
+      const t = document.createElement("div");
+      t.className = "ecp-char-side-k";
+      t.textContent = `特征（${it.tags.length}）`;
+      const wrap = document.createElement("div");
+      wrap.className = "ecp-char-side-tags";
+      for (const tg of it.tags) {
+        const c = document.createElement("span");
+        c.className = "ecp-char-side-tag";
+        c.textContent = tg;
+        wrap.appendChild(c);
+      }
+      sideInfoEl.append(t, wrap);
+    }
+
+    if (it.url) {
+      const a = document.createElement("a");
+      a.className = "ecp-char-side-link";
+      a.href = it.url;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = "在 Danbooru 查看 ↗";
+      sideInfoEl.appendChild(a);
+    }
   }
 
   function updateFoot() {
