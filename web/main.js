@@ -318,8 +318,17 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
 
 .ecp-char-grid {
   flex:1 1 auto; overflow-y:auto; padding:8px 12px 10px;
+  min-height:0;                 /* 允许在 flex 列里收缩并滚动 */
   display:grid; grid-template-columns:repeat(auto-fill, minmax(104px, 1fr));
-  gap:9px; align-content:flex-start;
+  gap:9px;
+  /* ★ 行高必须按内容定，不能让它参与"填满容器"的均分 ★
+     之前只写了 align-content:flex-start，但网格高度由 flex 固定为
+     可用高度，6 行 auto 被均分成了 73px/行 ——
+     卡片 overflow:hidden 于是把 152px 的图片裁掉，
+     表现为"预览图高度被强行压缩"。 */
+  grid-auto-rows:max-content;
+  align-content:start;
+  align-items:start;
 }
 .ecp-char-loading, .ecp-char-error {
   grid-column:1 / -1; text-align:center; color:#7b8496;
@@ -329,6 +338,8 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
 .ecp-char-card {
   border:1px solid #333a47; border-radius:6px; overflow:hidden;
   background:#242a34; cursor:pointer; transition:border-color .1s, transform .1s;
+  /* 高度由内容决定（图片 3:4 + 两行文字），不参与行高均分 */
+  align-self:start;
 }
 .ecp-char-card:hover { border-color:#5b78a8; transform:translateY(-1px); }
 .ecp-char-card.ecp-selected { border-color:#5b8dd6; box-shadow:0 0 0 2px rgba(91,141,214,.35); }
