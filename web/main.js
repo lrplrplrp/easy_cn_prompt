@@ -211,26 +211,31 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
 .ecp-char-modal {
   width:min(1180px, 96vw); height:min(880px, 94vh);
 }
+/* 顶部一行：选项卡靠左、搜索靠右 */
+.ecp-char-toprow {
+  display:flex; align-items:flex-end; gap:12px;
+  padding:8px 14px 0;
+}
+.ecp-char-tabs {
+  flex:1 1 auto; min-width:0;
+  display:flex; gap:4px; flex-wrap:wrap; align-items:flex-end;
+}
 .ecp-char-bar {
-  display:flex; gap:8px; align-items:center; padding:10px 14px 6px;
+  flex:0 0 auto; display:flex; gap:6px; align-items:center;
+  padding-bottom:2px;
 }
 .ecp-char-q {
-  flex:1 1 auto; background:#2b313b; color:#e6e9ee;
-  border:1px solid #3a4150; border-radius:4px; padding:6px 10px;
-  font-size:13px; font-family:inherit;
+  width:210px; background:#2b313b; color:#e6e9ee;
+  border:1px solid #3a4150; border-radius:4px; padding:5px 10px;
+  font-size:12.5px; font-family:inherit;
 }
 .ecp-char-q:focus { outline:none; border-color:#5b8dd6; }
-
-/* 筛选选项卡 */
-.ecp-char-tabs {
-  display:flex; gap:4px; padding:2px 14px 0; flex-wrap:wrap;
-}
 .ecp-char-tab {
   position:relative;
   background:transparent; color:#8f9aab; border:1px solid transparent;
   border-bottom:2px solid transparent;
   padding:5px 12px 4px; font-size:12px; cursor:pointer; font-family:inherit;
-  border-radius:4px 4px 0 0;
+  border-radius:4px 4px 0 0; white-space:nowrap;
 }
 .ecp-char-tab:hover { color:#cfd8e6; background:#2b313b; }
 .ecp-char-tab.ecp-on {
@@ -242,8 +247,15 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
   line-height:15px; text-align:center; vertical-align:1px;
 }
 .ecp-char-tabpane {
-  padding:6px 14px 8px; border-bottom:1px solid #3a4150;
-  max-height:118px; overflow-y:auto;
+  /* ⚠️ flex:0 0 auto 是必需的：
+     弹窗是 column flex 布局，下方 .ecp-char-body 带 flex:1 会抢空间，
+     若这里不固定尺寸，分类区会被压扁 ——
+     表现为"多行只显示一行、单行只显示半行"。 */
+  flex:0 0 auto;
+  padding:8px 14px 10px; border-bottom:1px solid #3a4150;
+  min-height:64px;        /* 单行也能完整显示 */
+  max-height:190px;       /* 约 5 行 chip，超出滚动 */
+  overflow-y:auto;
 }
 .ecp-char-facet-vals { display:flex; flex-wrap:wrap; gap:4px; }
 .ecp-char-chip-clear {
@@ -4626,13 +4638,16 @@ function openCharacterPicker(editorComp) {
       <button class="ecp-modal-close" title="关闭">×</button>
     </div>
 
-    <div class="ecp-char-bar">
-      <input class="ecp-char-q" type="search" placeholder="搜索角色名 / 作品名…" autocomplete="off">
-      <button class="ecp-bar-btn" data-act="search">搜索</button>
+    <!-- 顶部一行：选项卡靠左，搜索靠右 -->
+    <div class="ecp-char-toprow">
+      <div class="ecp-char-tabs"></div>
+      <div class="ecp-char-bar">
+        <input class="ecp-char-q" type="search" placeholder="搜索角色名 / 作品名…" autocomplete="off">
+        <button class="ecp-bar-btn" data-act="search">搜索</button>
+      </div>
     </div>
 
     <!-- 筛选：选项卡（原来是一堆折叠块，占地方而且要点两次） -->
-    <div class="ecp-char-tabs"></div>
     <div class="ecp-char-tabpane"></div>
 
     <div class="ecp-char-body">
