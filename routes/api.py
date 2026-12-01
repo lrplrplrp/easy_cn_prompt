@@ -25,7 +25,7 @@ async def status(request: web.Request) -> web.Response:
         "custom_count": custom_dict.count(),
         "categories": {str(k): v for k, v in CATEGORY_META.items()},
         "translate_backends": [],  # 二期填充，前端据此动态渲染
-        "version": "0.25.2-demo",
+        "version": "0.25.3-demo",
     })
 
 
@@ -880,8 +880,18 @@ async def _animadex_get(path: str, params: dict) -> dict:
     # 用 urlencode 统一处理（空格会编码成 %20）。
     from urllib.parse import urlencode
 
-    clean = {k: v for k, v in params.items() if v not in (None, "", [])}
-    qs = urlencode(clean)
+    # ★ 同名参数可能多次出现（多选筛选）★
+    # urlencode 需要 [(k, v), ...] 才能重复输出同一个键；
+    # 若压缩成 dict，后一个值会覆盖前一个 → 多选只有第一个生效。
+    pairs: list[tuple[str, str]] = []
+    for k, v in params.items():
+        if isinstance(v, (list, tuple)):
+            for item in v:
+                if item not in (None, ""):
+                    pairs.append((k, str(item)))
+        elif v not in (None, "", []):
+            pairs.append((k, str(v)))
+    qs = urlencode(pairs)
     url = f"{_ANIMADEX}{path}" + (f"?{qs}" if qs else "")
     now = _t.time()
     hit = _CHAR_CACHE.get(url)
@@ -903,6 +913,10 @@ async def _animadex_get(path: str, params: dict) -> dict:
     return data
 
 
+# 这些筛选项支持多选（同名参数可重复出现）
+_MULTI_FILTERS = ("copyright", "hair_color", "hair_length", "eye_color", "gender")
+
+
 @ROUTES.get("/easy_cn_prompt/characters/search")
 async def characters_search(request: web.Request) -> web.Response:
     """搜索角色（转发 animadex）。
@@ -912,9 +926,19 @@ async def characters_search(request: web.Request) -> web.Response:
     返回：{ok, total, page, pages, results:[...]}
     """
     try:
-        params = {k: request.query.get(k, "") for k in
-                  ("q", "sort", "page", "copyright", "hair_color",
-                   "hair_length", "eye_color", "gender")}
+        # ★ 筛选项要用 getall ★
+        # request.query.get() 只返回**第一个**值，
+        # 同一类里勾了多个选项时，后面的会被静默丢掉 ——
+        # 表现就是"多选只有第一个生效"（网页端不受影响，因为它直接用
+        # URLSearchParams.append 发请求）。
+        # ⚠️ aiohttp 的 getall() 在键不存在时会**抛 KeyError**（不是返回空表）
+        #    必须传第二个参数作默认值。
+        params = {
+            k: request.query.getall(k, []) if k in _MULTI_FILTERS
+            else (request.query.get(k, "") or "")
+            for k in ("q", "sort", "page", "copyright", "hair_color",
+                      "hair_length", "eye_color", "gender")
+        }
         params["sort"] = params["sort"] or "count"
         params["page"] = params["page"] or "1"
         data = await _animadex_get("/api/characters/search", params)

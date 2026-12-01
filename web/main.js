@@ -5018,7 +5018,13 @@ function openCharacterPicker(editorComp) {
   }
 
   // ── 主加载 ──
+  // 请求序号：连续点多个筛选项时会并发发出多个请求，
+  // 先发的可能后返回。若不校验，旧结果会把新结果覆盖掉 ——
+  // 表现就是"多选只有第一个生效"（其实两个都发了，只是显示被覆盖）。
+  let loadSeq = 0;
+
   async function load() {
+    const seq = ++loadSeq;
     gridEl.innerHTML = `<div class="ecp-char-loading">加载中…</div>`;
     const p = new URLSearchParams();
     if (state.q) p.set("q", state.q);
@@ -5031,12 +5037,14 @@ function openCharacterPicker(editorComp) {
     try {
       const r = await fetch(`/${EXT}/characters/search?${p.toString()}`);
       const j = await r.json();
+      if (seq !== loadSeq) return;      // 已被更新的请求取代，丢弃本次结果
       if (!j.ok) throw new Error(j.error || "未知错误");
       state.items = j.results || [];
       state.total = j.total || 0;
       state.pages = j.pages || 1;
       renderGrid();
     } catch (e) {
+      if (seq !== loadSeq) return;
       gridEl.innerHTML = "";
       const err = document.createElement("div");
       err.className = "ecp-char-error";
