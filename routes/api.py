@@ -25,7 +25,7 @@ async def status(request: web.Request) -> web.Response:
         "custom_count": custom_dict.count(),
         "categories": {str(k): v for k, v in CATEGORY_META.items()},
         "translate_backends": [],  # 二期填充，前端据此动态渲染
-        "version": "0.24.3-demo",
+        "version": "0.25.0-demo",
     })
 
 
@@ -717,6 +717,50 @@ async def settings_set_conf(request: web.Request) -> web.Response:
     return web.json_response(res, status=200 if res.get("ok") else 400)
 
 
+@ROUTES.get("/easy_cn_prompt/settings/escape_parens")
+async def settings_get_escape(request: web.Request) -> web.Response:
+    """取「括号转义」开关。"""
+    from ..lexicon import custom_dict
+
+    return web.json_response({"ok": True,
+                              "escape_parens": custom_dict.get_escape_parens()})
+
+
+@ROUTES.post("/easy_cn_prompt/settings/escape_parens")
+async def settings_set_escape(request: web.Request) -> web.Response:
+    """设置「括号转义」开关（默认关闭）。"""
+    from ..lexicon import custom_dict
+
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        return web.json_response({"ok": False, "error": "请求体不是合法 JSON"}, status=400)
+    res = custom_dict.set_escape_parens(body.get("escape_parens"))
+    return web.json_response(res, status=200 if res.get("ok") else 400)
+
+
+@ROUTES.get("/easy_cn_prompt/settings/common_weights")
+async def settings_get_weights(request: web.Request) -> web.Response:
+    """取「常用权重」列表。"""
+    from ..lexicon import custom_dict
+
+    return web.json_response({"ok": True,
+                              "weights": custom_dict.get_common_weights()})
+
+
+@ROUTES.post("/easy_cn_prompt/settings/common_weights")
+async def settings_set_weights(request: web.Request) -> web.Response:
+    """设置「常用权重」列表（0~5，去重，最多 12 个）。"""
+    from ..lexicon import custom_dict
+
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        return web.json_response({"ok": False, "error": "请求体不是合法 JSON"}, status=400)
+    res = custom_dict.set_common_weights(body.get("weights"))
+    return web.json_response(res, status=200 if res.get("ok") else 400)
+
+
 @ROUTES.post("/easy_cn_prompt/builtin/set_category")
 async def builtin_set_category(request: web.Request) -> web.Response:
     """直接修改**内置词库**里标签的分类。
@@ -764,8 +808,12 @@ async def format_prompt(request: web.Request) -> web.Response:
     if base_model not in BASE_MODELS:
         base_model = BASE_MODELS[0]
 
+    # 括号转义开关与节点执行保持一致（同一份设置）
+    from ..lexicon import custom_dict as _cd
+
+    esc = bool(_cd.get_escape_parens())
     try:
-        out, _disabled = parse_chunks(text or "", sep, False, base_model)
+        out, _disabled = parse_chunks(text or "", sep, esc, base_model)
     except Exception as exc:  # noqa: BLE001
         return web.json_response({"ok": False, "error": f"格式化失败：{exc}"}, status=400)
 

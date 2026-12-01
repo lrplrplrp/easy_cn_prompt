@@ -366,6 +366,32 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
 .ecp-char-pager { display:flex; align-items:center; gap:8px; }
 .ecp-char-page { font-size:12px; color:#9aa3b2; font-variant-numeric:tabular-nums; }
 
+/* ---- 设置页：常用权重 ---- */
+.ecp-wset-row { padding:4px 4px 2px; }
+.ecp-wset-input {
+  width:100%; box-sizing:border-box;
+  background:#2b313b; color:#e6e9ee; border:1px solid #3a4150;
+  border-radius:4px; padding:6px 10px; font-size:12.5px; font-family:inherit;
+}
+.ecp-wset-input:focus { outline:none; border-color:#5b8dd6; }
+.ecp-wset-preview {
+  display:flex; flex-wrap:wrap; gap:4px; padding:6px 4px 2px; min-height:20px;
+}
+.ecp-wset-chip {
+  font-size:11px; color:#cfe0f5; background:#33415a;
+  border:1px solid #46587a; border-radius:10px; padding:1px 9px;
+}
+
+/* ---- 设置页：括号转义 ---- */
+.ecp-esc-row {
+  display:flex; align-items:center; gap:8px;
+  padding:6px 4px; cursor:pointer; font-size:12.5px; color:#cfd8e6;
+}
+.ecp-esc-row input[type="checkbox"] {
+  width:15px; height:15px; accent-color:#5b8dd6; cursor:pointer;
+}
+.ecp-esc-row:hover { color:#e6ecf7; }
+
 /* ---- 设置页：节点设置 ---- */
 .ecp-nodeset { padding:2px 0; }
 .ecp-nodeset-row {
@@ -3309,7 +3335,7 @@ function openChunkMenu(chunk, ev, editorComp) {
 
   // --- 设置权重 ---
   const w = chunkWeight(chunk);
-  addItem("设置权重", w != null ? `当前 ${fmtWeight(w)}` : "默认 1.0", () => {
+  addItem("常用权重设置", w != null ? `当前 ${fmtWeight(w)}` : "默认 1.0", () => {
     closeChunkMenu();
     openWeightPanel(chunk, ev, editorComp);
   });
@@ -3416,6 +3442,34 @@ async function openDictManager(editorComp) {
       </section>
 
       <section class="ecp-sec">
+        <h4 class="ecp-sec-title">输出格式</h4>
+        <div class="ecp-modal-tip">
+          标签里的括号是提示词的**权重语法**，不转义会被当成加权解析。
+          开启后输出 <b>unicorn \\(azur lane\\)</b>；关闭则输出 unicorn (azur lane)。
+        </div>
+        <label class="ecp-esc-row">
+          <input type="checkbox" class="ecp-esc-chk">
+          <span>给括号加转义符（默认关闭）</span>
+        </label>
+      </section>
+
+      <section class="ecp-sec">
+        <h4 class="ecp-sec-title">常用权重</h4>
+        <div class="ecp-modal-tip">
+          右键词块 →「常用权重设置」里显示的快捷按钮。
+          范围 0~5，最多 12 个；用逗号或空格分隔，例如 <b>0.5, 0.8, 1.0, 1.2</b>。
+        </div>
+        <div class="ecp-wset-row">
+          <input type="text" class="ecp-wset-input" placeholder="0.5, 0.8, 0.9, 1.0, 1.1, 1.2, 1.5">
+        </div>
+        <div class="ecp-wset-preview"></div>
+        <div class="ecp-sec-foot">
+          <button class="ecp-bar-btn" data-act="wset-save">保存</button>
+          <button class="ecp-bar-btn ecp-bar-ghost" data-act="wset-reset">恢复默认</button>
+        </div>
+      </section>
+
+      <section class="ecp-sec">
         <h4 class="ecp-sec-title">词块类型顺序</h4>
         <div class="ecp-modal-tip">拖动调整「整理词块」时的先后。待确认固定最后。</div>
         <div class="ecp-catorder-list"></div>
@@ -3479,6 +3533,95 @@ async function openDictManager(editorComp) {
     if (!j.ok) return toast(j.error, true);
     toast("已恢复默认阈值 0.80");
     syncConf();
+  });
+
+  // 括号转义开关
+  const escEl = box.querySelector(".ecp-esc-chk");
+  const syncEsc = async () => {
+    try {
+      const r = await fetch(`/${EXT}/settings/escape_parens`);
+      const j = await r.json();
+      if (j.ok) escEl.checked = !!j.escape_parens;
+    } catch (e) { LOG("读取括号转义设置失败", e); }
+  };
+  syncEsc();
+  escEl.addEventListener("change", async () => {
+    const v = escEl.checked;
+    const r = await fetch(`/${EXT}/settings/escape_parens`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ escape_parens: v }),
+    });
+    const j = await r.json();
+    if (!j.ok) return toast(j.error, true);
+    toast(v ? "已开启括号转义" : "已关闭括号转义");
+  });
+
+  // 常用权重
+  const wsetInput = box.querySelector(".ecp-wset-input");
+  const wsetPreview = box.querySelector(".ecp-wset-preview");
+  const W_DEFAULT = [0.5, 0.8, 0.9, 1.0, 1.1, 1.2, 1.5];
+
+  const parseWeights = (txt) => {
+    const out = [];
+    for (const part of String(txt || "").split(/[,，\s]+/)) {
+      if (!part) continue;
+      const v = Number(part);
+      if (!Number.isFinite(v) || v < 0 || v > 5) continue;
+      if (!out.includes(v)) out.push(v);
+    }
+    return out.sort((a, b) => a - b);
+  };
+
+  const renderWeightPreview = () => {
+    wsetPreview.innerHTML = "";
+    for (const v of parseWeights(wsetInput.value)) {
+      const b = document.createElement("span");
+      b.className = "ecp-wset-chip";
+      b.textContent = fmtWeightChip(v);
+      wsetPreview.appendChild(b);
+    }
+  };
+
+  const syncWeights = async () => {
+    try {
+      const r = await fetch(`/${EXT}/settings/common_weights`);
+      const j = await r.json();
+      if (j.ok && j.weights?.length) {
+        wsetInput.value = j.weights.map((v) => fmtWeightChip(v)).join(", ");
+      }
+    } catch (e) { LOG("读取常用权重失败", e); }
+    renderWeightPreview();
+  };
+  syncWeights();
+  wsetInput.addEventListener("input", renderWeightPreview);
+  wsetInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); box.querySelector('[data-act="wset-save"]').click(); }
+  });
+
+  box.querySelector('[data-act="wset-save"]').addEventListener("click", async () => {
+    const ws = parseWeights(wsetInput.value);
+    if (!ws.length) return toast("请至少填一个 0~5 之间的权重", true);
+    const r = await fetch(`/${EXT}/settings/common_weights`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ weights: ws }),
+    });
+    const j = await r.json();
+    if (!j.ok) return toast(j.error, true);
+    wsetInput.value = j.weights.map((v) => fmtWeightChip(v)).join(", ");
+    renderWeightPreview();
+    toast(`常用权重已保存（${j.weights.length} 个）`);
+  });
+
+  box.querySelector('[data-act="wset-reset"]').addEventListener("click", async () => {
+    const r = await fetch(`/${EXT}/settings/common_weights`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ weights: W_DEFAULT }),
+    });
+    const j = await r.json();
+    if (!j.ok) return toast(j.error, true);
+    wsetInput.value = j.weights.map((v) => fmtWeightChip(v)).join(", ");
+    renderWeightPreview();
+    toast("已恢复默认常用权重");
   });
 
   // 类型顺序区块
@@ -4354,6 +4497,16 @@ function categoryLabel(cat) {
 }
 
 /**
+ * 权重的显示格式：整数补成 1.0（贴合小数习惯），
+ * 但**不截断精度** —— 0.75 不能显示成 0.8（差 0.05 会影响出图）。
+ */
+function fmtWeightChip(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v);
+  return Number.isInteger(n) ? n.toFixed(1) : String(n);
+}
+
+/**
  * 权重设置面板：滑块 + 数字输入框 + 常用值快捷按钮。
  *
  * 输出语法是 A1111 标准 `(tag:1.2)`；权重为 1.0 时不加任何后缀。
@@ -4405,21 +4558,31 @@ function openWeightPanel(chunk, ev, editorComp) {
   slider.addEventListener("input", () => sync(slider.value));
   input.addEventListener("input", () => sync(input.value));
 
-  // ---- 常用值 ----
+  // ---- 常用值（列表来自设置页的「常用权重」）----
   const quick = document.createElement("div");
   quick.className = "ecp-weight-quick";
-  for (const v of [0.5, 0.8, 0.9, 1.0, 1.1, 1.2, 1.5]) {
-    const b = document.createElement("button");
-    b.className = "ecp-weight-chip";
-    b.textContent = v.toFixed(1);
-    b.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      sync(v);
-    });
-    quick.appendChild(b);
-  }
   panel.appendChild(quick);
+
+  const renderQuick = (vals) => {
+    quick.innerHTML = "";
+    for (const v of vals) {
+      const b = document.createElement("button");
+      b.className = "ecp-weight-chip";
+      b.textContent = fmtWeightChip(v);
+      b.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        sync(v);
+      });
+      quick.appendChild(b);
+    }
+  };
+  // 先放默认值，拿到设置后替换（避免空面板闪烁）
+  renderQuick([0.5, 0.8, 0.9, 1.0, 1.1, 1.2, 1.5]);
+  fetch(`/${EXT}/settings/common_weights`)
+    .then((r) => r.json())
+    .then((j) => { if (j.ok && j.weights?.length) renderQuick(j.weights); })
+    .catch(() => {});
 
   // ---- 操作按钮 ----
   const actions = document.createElement("div");

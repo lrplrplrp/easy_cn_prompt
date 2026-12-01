@@ -281,6 +281,101 @@ def get_confidence() -> float:
     return min(0.99, max(0.0, v))
 
 
+# ---- 括号转义（Anima 等模型需要）----
+#
+# 角色/作品名常带括号（unicorn_(azur_lane)），而提示词里的括号是
+# **权重/分组语法** —— 不转义会被解析成加权，标签本身被破坏。
+# 做成设置项（默认关闭），因为不是所有模型/后端都需要。
+ESCAPE_KEY = "escape_parens"
+ESCAPE_DEFAULT = False
+
+
+def get_escape_parens() -> bool:
+    """是否给标签里的括号加转义符。默认关闭。"""
+    with _lock, _connect() as conn:
+        r = conn.execute("SELECT value FROM settings WHERE key=?", (ESCAPE_KEY,)).fetchone()
+    if not r:
+        return ESCAPE_DEFAULT
+    return str(r["value"]).strip() in ("1", "true", "True", "on", "开启")
+
+
+def set_escape_parens(value) -> dict:
+    """设置是否转义括号。"""
+    v = bool(value)
+    with _lock, _connect() as conn:
+        conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?,?,?)"
+            " ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+            (ESCAPE_KEY, "1" if v else "0", int(time.time())),
+        )
+    return {"ok": True, "escape_parens": v}
+
+
+# ---- 常用权重（权重面板里的快捷按钮）----
+#
+# 存成逗号分隔的字符串，便于人工查看/迁移。
+WEIGHT_KEY = "common_weights"
+WEIGHT_DEFAULT = [0.5, 0.8, 0.9, 1.0, 1.1, 1.2, 1.5]
+
+
+def get_common_weights() -> list[float]:
+    """取常用权重列表（升序、去重、限定 0~5）。用默认值兜底。"""
+    raw = None
+    with _lock, _connect() as conn:
+        r = conn.execute("SELECT value FROM settings WHERE key=?", (WEIGHT_KEY,)).fetchone()
+    if r:
+        raw = str(r["value"])
+    vals: list[float] = []
+    if raw:
+        for part in raw.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                v = float(part)
+            except (TypeError, ValueError):
+                continue
+            if 0 <= v <= 5 and v not in vals:
+                vals.append(v)
+    if not vals:
+        return list(WEIGHT_DEFAULT)
+    vals.sort()
+    return vals
+
+
+def set_common_weights(values) -> dict:
+    """设置常用权重列表。
+
+    校验：0~5、去重、最多 12 个（面板放得下）。
+    """
+    if not isinstance(values, (list, tuple)):
+        return {"ok": False, "error": "values 必须是数组"}
+    out: list[float] = []
+    for v in values:
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= f <= 5):
+            continue
+        f = round(f, 4)
+        if f not in out:
+            out.append(f)
+    if not out:
+        return {"ok": False, "error": "至少要有一个 0~5 之间的权重"}
+    if len(out) > 12:
+        return {"ok": False, "error": "最多 12 个常用权重"}
+    out.sort()
+    txt = ",".join(f"{v:g}" for v in out)
+    with _lock, _connect() as conn:
+        conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?,?,?)"
+            " ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+            (WEIGHT_KEY, txt, int(time.time())),
+        )
+    return {"ok": True, "weights": out}
+
+
 def set_confidence(value: float) -> dict:
     """设置置信度阈值（0~0.99，0 表示全部采纳）。"""
     try:

@@ -52,10 +52,14 @@ MODEL_RULES: dict[str, dict] = {
         "lower": True,
         "underscore_to_space": True,
         # 角色与质量词保留下划线（官方模板里 absurdres / 角色名都带下划线风格）
-        "keep_underscore_cats": (4, 90),
+        # 角色类也换空格（用户要求）：unicorn_(azur_lane) → unicorn (azur lane)
+        # 早期版本保留角色下划线是照官方模板，但实际出图时括号必须配合
+        # 空格才能读作"名字 (作品)"，所以这里不再保留。
+        "keep_underscore_cats": (90,),
         "keep_case_cats": (4,),    # 角色保留大小写（官方未要求小写化）
         "artist_prefix": "@",
         "quality_suffix": "",
+        # 括号转义由**设置里的开关**决定（默认关闭），不写死在这里
         "note": "Animagine：空格分隔、全小写、画师加 @",
     },
     ILLUSTRIOUS_MODEL: {
@@ -454,12 +458,16 @@ class EasyCNPrompt:
         # 分隔符固定为 ", "，不再由用户选择
         separator = SEPARATOR
 
-        manual, _disabled = parse_chunks(prompt_text or "", separator, False, base_model)
+        # 是否转义括号由**设置里的开关**决定（默认关闭）
+        from ..lexicon import custom_dict as _cd
+
+        esc = bool(_cd.get_escape_parens())
+        manual, _disabled = parse_chunks(prompt_text or "", separator, esc, base_model)
 
         # 连线进来的文本是**普通提示词**（可能是中文、英文或中英混排），
         # 不是带 <chunk> 标记的编辑器内容。因此这里要真正查词库翻译，
         # 否则 "双马尾" 会原样漏进最终提示词。
-        wired = resolve_prompt(text_in or "", separator, False, base_model)
+        wired = resolve_prompt(text_in or "", separator, esc, base_model)
 
         if mode == "替换" and wired:
             result = wired
