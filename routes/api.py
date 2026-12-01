@@ -25,7 +25,7 @@ async def status(request: web.Request) -> web.Response:
         "custom_count": custom_dict.count(),
         "categories": {str(k): v for k, v in CATEGORY_META.items()},
         "translate_backends": [],  # 二期填充，前端据此动态渲染
-        "version": "0.25.4-demo",
+        "version": "0.26.0-demo",
     })
 
 
@@ -776,6 +776,39 @@ async def settings_set_escape(request: web.Request) -> web.Response:
     return web.json_response(res, status=200 if res.get("ok") else 400)
 
 
+@ROUTES.get("/easy_cn_prompt/favs/{kind}")
+async def favs_list(request: web.Request) -> web.Response:
+    """列出本地收藏（kind = characters / artists）。"""
+    from ..lexicon import custom_dict
+
+    kind = request.match_info.get("kind", "characters")
+    return web.json_response({
+        "ok": True,
+        "items": custom_dict.list_fav_characters(kind),
+    })
+
+
+@ROUTES.post("/easy_cn_prompt/favs/{kind}/toggle")
+async def favs_toggle(request: web.Request) -> web.Response:
+    """收藏 / 取消收藏一个角色。
+
+    请求：{"slug","name","copyright","copyright_name","trigger",
+           "tags":[...],"thumb_url","img_url","count"}
+    返回：{"ok":true,"favorited":true/false}
+    """
+    from ..lexicon import custom_dict
+
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        return web.json_response({"ok": False, "error": "请求体不是合法 JSON"}, status=400)
+    kind = request.match_info.get("kind", "characters")
+    body = dict(body or {})
+    body["kind"] = kind
+    res = custom_dict.toggle_fav_character(body)
+    return web.json_response(res, status=200 if res.get("ok") else 400)
+
+
 @ROUTES.get("/easy_cn_prompt/settings/common_weights")
 async def settings_get_weights(request: web.Request) -> web.Response:
     """取「常用权重」列表。"""
@@ -914,10 +947,23 @@ async def _animadex_get(path: str, params: dict) -> dict:
 
 
 # 这些筛选项支持多选（同名参数可重复出现）
-_MULTI_FILTERS = ("copyright", "hair_color", "hair_length", "eye_color", "gender")
+_MULTI_FILTERS = ("copyright", "hair_color", "hair_length", "eye_color",
+                  "gender", "category", "score")
+
+# 支持的两类主体：路径前缀 → 上游路径段
+_KINDS = {
+    "characters": "characters",
+    "artists": "artists",
+}
 
 
-@ROUTES.get("/easy_cn_prompt/characters/search")
+def _kind_from_path(path: str, suffix: str) -> str:
+    """从 /characters/search 这类路径里取 kind。"""
+    head = path.split("/")[0]
+    return head if head in _KINDS else "characters"
+
+
+@ROUTES.get("/easy_cn_prompt/{kind}/search")
 async def characters_search(request: web.Request) -> web.Response:
     """搜索角色（转发 animadex）。
 
@@ -941,10 +987,14 @@ async def characters_search(request: web.Request) -> web.Response:
         }
         params["sort"] = params["sort"] or "count"
         params["page"] = params["page"] or "1"
-        data = await _animadex_get("/api/characters/search", params)
+        kind = request.match_info.get("kind", "characters")
+        if kind not in _KINDS:
+            return web.json_response(
+                {"ok": False, "error": f"未知类型：{kind}"}, status=400)
+        data = await _animadex_get(f"/api/{_KINDS[kind]}/search", params)
     except Exception as exc:  # noqa: BLE001
         return web.json_response(
-            {"ok": False, "error": f"获取角色失败：{exc}"}, status=502)
+            {"ok": False, "error": f"获取列表失败：{exc}"}, status=502)
 
     return web.json_response({
         "ok": True,
@@ -955,11 +1005,14 @@ async def characters_search(request: web.Request) -> web.Response:
     })
 
 
-@ROUTES.get("/easy_cn_prompt/characters/facets")
+@ROUTES.get("/easy_cn_prompt/{kind}/facets")
 async def characters_facets(request: web.Request) -> web.Response:
-    """取筛选项（作品 / 发色 / 发长 / 瞳色 / 性别）。"""
+    """取筛选项。角色：作品/发色/发长/瞳色/性别；艺术家：分类/评分。"""
+    kind = request.match_info.get("kind", "characters")
+    if kind not in _KINDS:
+        return web.json_response({"ok": False, "error": f"未知类型：{kind}"}, status=400)
     try:
-        data = await _animadex_get("/api/characters/facets", {})
+        data = await _animadex_get(f"/api/{_KINDS[kind]}/facets", {})
     except Exception as exc:  # noqa: BLE001
         return web.json_response(
             {"ok": False, "error": f"获取筛选项失败：{exc}"}, status=502)

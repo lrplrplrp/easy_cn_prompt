@@ -64,6 +64,24 @@ CREATE TABLE IF NOT EXISTS custom_tags (
     updated_at INTEGER NOT NULL,
     UNIQUE(dict_id, en, cn)
 );
+
+-- 收藏的角色（本地，不依赖网站账号）
+-- slug 是 animadex 的稳定标识（如 hatsune_miku），用它做唯一键；
+-- 其余字段是**快照** —— 网页端的角色数据可能变，收藏时存下来更稳。
+CREATE TABLE IF NOT EXISTS fav_characters (
+    -- 主键用 "kind:slug"（如 characters:hatsune_miku / artists:ebifurya），
+    -- 这样同一张表能同时装角色和艺术家收藏，不必再建一张。
+    slug        TEXT PRIMARY KEY,
+    name        TEXT NOT NULL DEFAULT '',
+    copyright   TEXT NOT NULL DEFAULT '',
+    copyright_name TEXT NOT NULL DEFAULT '',
+    trigger_prompt TEXT NOT NULL DEFAULT '',
+    tags_json   TEXT NOT NULL DEFAULT '[]',
+    thumb_url   TEXT NOT NULL DEFAULT '',
+    img_url     TEXT NOT NULL DEFAULT '',
+    post_count  INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL
+);
 """
 # 注意：索引不在 _SCHEMA 里建。旧版本的表没有 dict_id 列，
 # 先 CREATE INDEX ... (dict_id) 会在迁移前就报 "no such column"。
@@ -309,6 +327,106 @@ def set_escape_parens(value) -> dict:
             (ESCAPE_KEY, "1" if v else "0", int(time.time())),
         )
     return {"ok": True, "escape_parens": v}
+
+
+# ---- 收藏的角色（本地）----
+
+def _fav_key(kind: str, slug: str) -> str:
+    """"kind:slug" 形式的收藏主键。"""
+    k = "artists" if str(kind or "").startswith("artist") else "characters"
+    return f"{k}:{str(slug or '').strip()}"
+
+
+def list_fav_characters(kind: str = "characters") -> list[dict]:
+    """按收藏时间倒序列出收藏（kind = characters / artists）。"""
+    prefix = _fav_key(kind, "")
+    with _lock, _connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM fav_characters WHERE slug LIKE ?"
+            " ORDER BY created_at DESC",
+            (prefix + "%",),
+        ).fetchall()
+    out = []
+    for r in rows:
+        import json as _json
+        try:
+            tags = _json.loads(r["tags_json"] or "[]")
+        except Exception:  # noqa: BLE001
+            tags = []
+        out.append({
+            "slug": r["slug"].split(":", 1)[-1], "name": r["name"],
+            "copyright": r["copyright"], "copyright_name": r["copyright_name"],
+            "trigger": r["trigger_prompt"], "tags": tags,
+            "thumb_url": r["thumb_url"], "img_url": r["img_url"],
+            "count": r["post_count"], "created_at": r["created_at"],
+        })
+    return out
+
+
+def is_fav_character(slug: str, kind: str = "characters") -> bool:
+    key = _fav_key(kind, slug)
+    with _lock, _connect() as conn:
+        r = conn.execute(
+            "SELECT 1 FROM fav_characters WHERE slug=?", (key,)
+        ).fetchone()
+    return bool(r)
+
+
+def add_fav_character(item: dict) -> dict:
+    """收藏一个角色（已收藏则更新快照）。"""
+    import json as _json
+
+    raw_slug = str(item.get("slug") or "").strip()
+    if not raw_slug:
+        return {"ok": False, "error": "缺少 slug"}
+    slug = _fav_key(item.get("kind"), raw_slug)
+    tags = item.get("tags") or []
+    try:
+        tags_json = _json.dumps(tags, ensure_ascii=False)
+    except Exception:  # noqa: BLE001
+        tags_json = "[]"
+    with _lock, _connect() as conn:
+        conn.execute(
+            "INSERT INTO fav_characters"
+            " (slug,name,copyright,copyright_name,trigger_prompt,tags_json,"
+            "  thumb_url,img_url,post_count,created_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?)"
+            " ON CONFLICT(slug) DO UPDATE SET"
+            "  name=excluded.name, copyright=excluded.copyright,"
+            "  copyright_name=excluded.copyright_name,"
+            "  trigger_prompt=excluded.trigger_prompt,"
+            "  tags_json=excluded.tags_json,"
+            "  thumb_url=excluded.thumb_url, img_url=excluded.img_url,"
+            "  post_count=excluded.post_count",
+            (slug, str(item.get("name") or ""), str(item.get("copyright") or ""),
+             str(item.get("copyright_name") or ""),
+             str(item.get("trigger") or ""), tags_json,
+             str(item.get("thumb_url") or ""), str(item.get("img_url") or ""),
+             int(item.get("count") or 0), int(time.time())),
+        )
+    return {"ok": True, "slug": raw_slug}
+
+
+def remove_fav_character(slug: str, kind: str = "characters") -> dict:
+    key = _fav_key(kind, slug)
+    with _lock, _connect() as conn:
+        cur = conn.execute("DELETE FROM fav_characters WHERE slug=?", (key,))
+    return {"ok": True, "removed": cur.rowcount}
+
+
+def toggle_fav_character(item: dict) -> dict:
+    """收藏/取消收藏。返回 {"ok", "favorited"}。"""
+    raw_slug = str(item.get("slug") or "").strip()
+    if not raw_slug:
+        return {"ok": False, "error": "缺少 slug"}
+    kind = item.get("kind") or "characters"
+    if is_fav_character(raw_slug, kind):
+        remove_fav_character(raw_slug, kind)
+        return {"ok": True, "favorited": False, "slug": raw_slug}
+    res = add_fav_character(item)
+    if not res.get("ok"):
+        return res
+    return {"ok": True, "favorited": True, "slug": raw_slug}
 
 
 # ---- 常用权重（权重面板里的快捷按钮）----

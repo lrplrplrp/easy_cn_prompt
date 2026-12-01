@@ -337,6 +337,24 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
 .ecp-char-chip:hover { border-color:#5b78a8; color:#cfd8e6; }
 .ecp-char-chip.ecp-on { background:#3f5271; color:#e6ecf7; border-color:#5b8dd6; }
 
+/* 卡片右上角的收藏星标 */
+.ecp-char-pic { position:relative; }
+.ecp-char-star {
+  position:absolute; top:4px; right:4px; z-index:3;
+  width:22px; height:22px; padding:0; line-height:20px;
+  background:rgba(20,24,30,.72); color:#c9d3e0;
+  border:1px solid rgba(120,140,165,.5); border-radius:50%;
+  font-size:13px; cursor:pointer; font-family:inherit;
+  opacity:0; transition:opacity .12s, color .12s, border-color .12s;
+}
+.ecp-char-card:hover .ecp-char-star { opacity:1; }
+.ecp-char-star:hover { color:#ffd76a; border-color:#c9a94a; }
+.ecp-char-star.ecp-on {
+  opacity:1; color:#ffd76a; border-color:#c9a94a;
+  background:rgba(60,48,18,.85);
+}
+.ecp-char-favbtn { flex:0 0 auto; white-space:nowrap; }
+
 /* 触发词标签与特征词共用一套样式 */
 .ecp-char-side-tags .ecp-char-side-tag { white-space:nowrap; }
 
@@ -1514,7 +1532,17 @@ export class ChunkEditor {
       openCharacterPicker(this);
     });
 
-    this.bar.append(btnClear, btnTrans, btnCls, btnCollect, btnSort, btnChar, btnBatch, btnDicts, this.barInfo);
+    // 艺术家：与角色同理，来自 animadex 的艺术家库（同样的图片源）
+    const btnArtist = document.createElement("button");
+    btnArtist.className = "ecp-bar-btn";
+    btnArtist.textContent = "艺术家";
+    btnArtist.title = "从 animadex 艺术家库（15,000+ 艺术家）选择，自动填入提示词";
+    btnArtist.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      openCharacterPicker(this, "artists");
+    });
+
+    this.bar.append(btnClear, btnTrans, btnCls, btnCollect, btnSort, btnChar, btnArtist, btnBatch, btnDicts, this.barInfo);
     this.root.appendChild(this.bar);
 
     this.editor = document.createElement("div");
@@ -4822,7 +4850,9 @@ const ECP_SETTING_WIDGETS = ["base_model", "trans_model", "auto_comma", "mode"];
  * 选中后把提示词追加到编辑框（作为文本，随后可由既有的
  * 逗号成块逻辑转成词块）。
  */
-function openCharacterPicker(editorComp) {
+function openCharacterPicker(editorComp, kind = "characters") {
+  const isArtist = kind === "artists";
+  const KIND_LABEL = isArtist ? "艺术家" : "角色";
   closeCharPicker();
 
   const wrap = document.createElement("div");
@@ -4832,7 +4862,7 @@ function openCharacterPicker(editorComp) {
 
   box.innerHTML = `
     <div class="ecp-modal-head">
-      <span>选择角色</span>
+      <span>选择${KIND_LABEL}</span>
       <button class="ecp-modal-close" title="关闭">×</button>
     </div>
 
@@ -4842,6 +4872,7 @@ function openCharacterPicker(editorComp) {
       <div class="ecp-char-bar">
         <input class="ecp-char-q" type="search" placeholder="搜索角色名 / 作品名…" autocomplete="off">
         <button class="ecp-bar-btn" data-act="search">搜索</button>
+        <button class="ecp-bar-btn ecp-char-favbtn" data-act="favs">★ 收藏</button>
       </div>
     </div>
 
@@ -4900,6 +4931,8 @@ function openCharacterPicker(editorComp) {
     filters: {},          // facet 名 → Set(值)
     items: [],
     selected: null,       // 当前选中的角色对象
+    favSlugs: new Set(),  // 已收藏的 slug（本地）
+    favMode: false,       // 当前是否在「收藏」视图
   };
 
   const close = () => closeCharPicker();
@@ -4912,7 +4945,7 @@ function openCharacterPicker(editorComp) {
     if (facetsLoaded) return;
     facetsLoaded = true;
     try {
-      const r = await fetch(`/${EXT}/characters/facets`);
+      const r = await fetch(`/${EXT}/${kind}/facets`);
       const j = await r.json();
       if (!j.ok) return;
       lastFacets = j.facets || {};
@@ -4922,10 +4955,11 @@ function openCharacterPicker(editorComp) {
     }
   }
 
-  const FACET_LABELS = {
-    copyright: "作品", hair_color: "发色", hair_length: "发长",
-    eye_color: "瞳色", gender: "性别",
-  };
+  // 筛选项标签：角色与艺术家的 facet 不同
+  const FACET_LABELS = isArtist
+    ? { category: "分类", score: "评分" }
+    : { copyright: "作品", hair_color: "发色", hair_length: "发长",
+        eye_color: "瞳色", gender: "性别" };
 
   // 当前选中的筛选选项卡（默认第一个）
   let activeTab = null;
@@ -5028,6 +5062,69 @@ function openCharacterPicker(editorComp) {
   }
 
   // ── 主加载 ──
+  /** 收藏 / 取消收藏一个角色（本地存储，不依赖网站账号） */
+  async function toggleFav(it) {
+    try {
+      const r = await fetch(`/${EXT}/favs/${kind}/toggle`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug: it.slug, name: it.name,
+          copyright: it.copyright, copyright_name: it.copyright_name,
+          trigger: it.trigger, tags: it.tags || [],
+          thumb_url: it.thumb_url, img_url: it.img_url,
+          count: it.count,
+        }),
+      });
+      const j = await r.json();
+      if (!j.ok) { toast(j.error || "收藏失败", true); return; }
+      if (j.favorited) {
+        state.favSlugs.add(it.slug);
+        toast(`已收藏：${it.name}`);
+      } else {
+        state.favSlugs.delete(it.slug);
+        toast(`已取消收藏：${it.name}`);
+      }
+    } catch (e) {
+      toast(`收藏失败：${e.message}`, true);
+    }
+  }
+
+  /** 拉一次收藏列表，填充 favSlugs */
+  async function loadFavSlugs() {
+    try {
+      const r = await fetch(`/${EXT}/favs/${kind}`);
+      const j = await r.json();
+      if (!j.ok) return;
+      state.favSlugs = new Set((j.items || []).map((x) => x.slug));
+    } catch (_) { /* 静默 */ }
+  }
+
+  /** 切到「收藏」视图：列出本地收藏的角色 */
+  async function showFavs() {
+    state.favMode = true;
+    gridEl.innerHTML = `<div class="ecp-char-loading">加载收藏…</div>`;
+    try {
+      const r = await fetch(`/${EXT}/favs/${kind}`);
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || "读取失败");
+      const items = j.items || [];
+      state.items = items;
+      state.total = items.length;
+      state.pages = 1;
+      state.page = 1;
+      state.favSlugs = new Set(items.map((x) => x.slug));
+      renderGrid();
+      countEl.textContent = `共 ${items.length} 个收藏的${KIND_LABEL}`;
+      pageEl.textContent = "";
+    } catch (e) {
+      gridEl.innerHTML = "";
+      const err = document.createElement("div");
+      err.className = "ecp-char-error";
+      err.textContent = `读取收藏失败：${e.message}`;
+      gridEl.appendChild(err);
+    }
+  }
+
   // 请求序号：连续点多个筛选项时会并发发出多个请求，
   // 先发的可能后返回。若不校验，旧结果会把新结果覆盖掉 ——
   // 表现就是"多选只有第一个生效"（其实两个都发了，只是显示被覆盖）。
@@ -5035,6 +5132,7 @@ function openCharacterPicker(editorComp) {
 
   async function load() {
     const seq = ++loadSeq;
+    state.favMode = false;
     gridEl.innerHTML = `<div class="ecp-char-loading">加载中…</div>`;
     const p = new URLSearchParams();
     if (state.q) p.set("q", state.q);
@@ -5045,7 +5143,7 @@ function openCharacterPicker(editorComp) {
     }
 
     try {
-      const r = await fetch(`/${EXT}/characters/search?${p.toString()}`);
+      const r = await fetch(`/${EXT}/${kind}/search?${p.toString()}`);
       const j = await r.json();
       if (seq !== loadSeq) return;      // 已被更新的请求取代，丢弃本次结果
       if (!j.ok) throw new Error(j.error || "未知错误");
@@ -5066,7 +5164,10 @@ function openCharacterPicker(editorComp) {
   function renderGrid() {
     gridEl.innerHTML = "";
     if (!state.items.length) {
-      gridEl.innerHTML = `<div class="ecp-char-loading">没有匹配的角色</div>`;
+      const empty = state.favMode
+        ? `还没有收藏的${KIND_LABEL}（点卡片右上角的 ☆ 收藏）`
+        : `没有匹配的${KIND_LABEL}`;
+      gridEl.innerHTML = `<div class="ecp-char-loading">${empty}</div>`;
       countEl.textContent = "0 个";
       pageEl.textContent = "";
       return;
@@ -5100,8 +5201,27 @@ function openCharacterPicker(editorComp) {
       nm.textContent = it.name || "";
       const cp = document.createElement("div");
       cp.className = "ecp-char-cp";
-      cp.textContent = it.copyright_name || it.copyright || "";
-      meta.append(nm, cp);
+      cp.textContent = isArtist
+        ? (it.category || "")
+        : (it.copyright_name || it.copyright || "");
+      if (cp.textContent) meta.append(nm, cp); else meta.append(nm);
+
+      // 星标：收藏/取消（点星标不触发选中）
+      const star = document.createElement("button");
+      star.className = "ecp-char-star" + (state.favSlugs?.has(it.slug) ? " ecp-on" : "");
+      star.type = "button";
+      star.textContent = state.favSlugs?.has(it.slug) ? "★" : "☆";
+      star.title = state.favSlugs?.has(it.slug) ? "取消收藏" : "收藏";
+      star.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleFav(it).then(() => {
+          star.textContent = state.favSlugs.has(it.slug) ? "★" : "☆";
+          star.classList.toggle("ecp-on", state.favSlugs.has(it.slug));
+          star.title = state.favSlugs.has(it.slug) ? "取消收藏" : "收藏";
+        });
+      });
+      pic.appendChild(star);
 
       card.append(pic, meta);
       card.title = it.trigger || it.name || "";
@@ -5115,7 +5235,7 @@ function openCharacterPicker(editorComp) {
       gridEl.appendChild(card);
     }
 
-    countEl.textContent = `共 ${state.total.toLocaleString()} 个角色`;
+    countEl.textContent = `共 ${state.total.toLocaleString()} 个${KIND_LABEL}`;
     pageEl.textContent = `${state.page} / ${state.pages}`;
     updateFoot();
   }
@@ -5230,10 +5350,21 @@ function openCharacterPicker(editorComp) {
     const nm = document.createElement("div");
     nm.className = "ecp-char-side-name";
     nm.textContent = it.name || "";
-    const cp = document.createElement("div");
-    cp.className = "ecp-char-side-cp";
-    cp.textContent = it.copyright_name || it.copyright || "";
-    sideInfoEl.append(nm, cp);
+    // 艺术家没有作品字段，用「分类/评分」这类信息替代
+    // 评分是 0~1 的小数（相似度/质量分），显示成百分比更好读
+    const scoreTxt = (it.score != null && Number.isFinite(Number(it.score)))
+      ? `评分 ${(Number(it.score) * 100).toFixed(0)}%` : "";
+    const sub = isArtist
+      ? [it.category, scoreTxt].filter(Boolean).join(" · ")
+      : (it.copyright_name || it.copyright || "");
+    if (sub) {
+      const cp = document.createElement("div");
+      cp.className = "ecp-char-side-cp";
+      cp.textContent = sub;
+      sideInfoEl.append(nm, cp);
+    } else {
+      sideInfoEl.append(nm);
+    }
 
     // 触发词：与特征词一致 —— 拆成多个按钮、翻成中文、可点击添加
     if (it.trigger) {
@@ -5458,6 +5589,11 @@ function openCharacterPicker(editorComp) {
     if (e.key === "Enter") { e.preventDefault(); doSearch(); }
     else if (e.key === "Escape") { e.preventDefault(); hideSugg(); }
   });
+  box.querySelector('[data-act="favs"]').addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    showFavs();
+  });
+
   box.querySelector('[data-act="search"]')
     .addEventListener("mousedown", (e) => { e.preventDefault(); doSearch(); });
 
@@ -5473,8 +5609,8 @@ function openCharacterPicker(editorComp) {
   });
 
   updateFoot();
+  loadFavSlugs().then(() => load());
   loadFacets();
-  load();
   qEl.focus();
 }
 
