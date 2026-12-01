@@ -25,7 +25,7 @@ async def status(request: web.Request) -> web.Response:
         "custom_count": custom_dict.count(),
         "categories": {str(k): v for k, v in CATEGORY_META.items()},
         "translate_backends": [],  # 二期填充，前端据此动态渲染
-        "version": "0.25.0-demo",
+        "version": "0.25.1-demo",
     })
 
 
@@ -60,6 +60,43 @@ async def lookup(request: web.Request) -> web.Response:
     if cn:
         return web.json_response({"results": lex.lookup_cn(cn)})
     return web.json_response({"results": []})
+
+
+@ROUTES.post("/easy_cn_prompt/lookup/batch")
+async def lookup_batch(request: web.Request) -> web.Response:
+    """批量把英文标签查成中文名（查不到的不返回）。
+
+    请求：{"items": ["long hair", "twintails", ...]}
+    返回：{"ok": true, "map": {"long hair": "长发", ...}}
+
+    用途：角色大图下方要显示特征词的中文名。
+    词库里没有的**不编造**，直接不返回，前端原样显示英文。
+    """
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        return web.json_response({"ok": False, "error": "请求体不是合法 JSON"}, status=400)
+
+    items = body.get("items") or []
+    if not isinstance(items, list):
+        return web.json_response({"ok": False, "error": "items 必须是数组"}, status=400)
+
+    lex = get_lexicon()
+    out: dict[str, str] = {}
+    for raw in items[:200]:
+        key = str(raw or "").strip()
+        if not key or key in out:
+            continue
+        try:
+            hit = lex.lookup_en(key)
+        except Exception:  # noqa: BLE001
+            hit = None
+        if not hit:
+            continue
+        cn = (hit.get("cn") or "").strip()
+        if cn:
+            out[key] = cn
+    return web.json_response({"ok": True, "map": out})
 
 
 @ROUTES.get("/easy_cn_prompt/categories")

@@ -230,6 +230,23 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
   font-size:12.5px; font-family:inherit;
 }
 .ecp-char-q:focus { outline:none; border-color:#5b8dd6; }
+
+/* 搜索框的智能提示（中文 → 词库英文） */
+.ecp-char-bar { position:relative; }
+.ecp-char-sugg {
+  position:absolute; top:100%; right:0; z-index:20;
+  width:300px; max-height:260px; overflow-y:auto;
+  background:#252a33; border:1px solid #46587a; border-radius:4px;
+  box-shadow:0 8px 22px rgba(0,0,0,.55); margin-top:3px;
+}
+.ecp-char-sugg-item {
+  display:flex; align-items:center; justify-content:space-between;
+  gap:10px; padding:5px 9px; cursor:pointer; font-size:12px;
+}
+.ecp-char-sugg-item:hover,
+.ecp-char-sugg-item.ecp-on { background:#3f5271; }
+.ecp-char-sugg-en { color:#dbe3ee; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ecp-char-sugg-cn { color:#8f9aab; flex:0 0 auto; font-size:11px; }
 .ecp-char-tab {
   position:relative;
   background:transparent; color:#8f9aab; border:1px solid transparent;
@@ -302,7 +319,11 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
 .ecp-char-side-tag {
   font-size:10.5px; color:#9aa3b2; background:#2b313b;
   border:1px solid #333a47; border-radius:3px; padding:1px 6px;
+  cursor:pointer; font-family:inherit; transition:border-color .1s, color .1s;
 }
+.ecp-char-side-tag:hover { border-color:#5b8dd6; color:#e6ecf7; background:#33415a; }
+/* 词库里有中文名的标签用蓝色区分 */
+.ecp-char-side-tag.ecp-has-cn { color:#9dc0ee; }
 .ecp-char-side-link {
   display:inline-block; margin-top:10px; font-size:11.5px;
   color:#7fa8e0; text-decoration:none;
@@ -5129,20 +5150,55 @@ function openCharacterPicker(editorComp) {
       sideInfoEl.append(t, v);
     }
 
-    // 特征标签
+    // 特征标签：用词库翻成中文，**查不到的保持英文**
+    //        每个标签可点击 → 追加到编辑框
     if (it.tags?.length) {
       const t = document.createElement("div");
       t.className = "ecp-char-side-k";
-      t.textContent = `特征（${it.tags.length}）`;
+      t.textContent = `特征（${it.tags.length}）· 点击添加`;
       const wrap = document.createElement("div");
       wrap.className = "ecp-char-side-tags";
+
+      // 先按英文原样渲染，拿到中文后再替换（避免等待期间的空白）
+      const cnMap = {};
+      const tagEls = new Map();
       for (const tg of it.tags) {
-        const c = document.createElement("span");
+        const c = document.createElement("button");
         c.className = "ecp-char-side-tag";
+        c.type = "button";
         c.textContent = tg;
+        c.title = `点击添加到输入框：${tg}`;
+        c.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          appendTagToEditor(editorComp, tg);
+        });
         wrap.appendChild(c);
+        tagEls.set(tg, c);
       }
       sideInfoEl.append(t, wrap);
+
+      // 异步补中文名（失败就保持英文，不影响使用）
+      const token = (state._sideToken = (state._sideToken || 0) + 1);
+      fetch(`/${EXT}/lookup/batch`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: it.tags }),
+      })
+        .then((r) => r.json())
+        .then((j) => {
+          // 期间用户可能又选了别的角色 —— 过期的响应直接丢弃
+          if (token !== state._sideToken) return;
+          if (!j.ok) return;
+          Object.assign(cnMap, j.map || {});
+          for (const [en, el] of tagEls) {
+            const cn = cnMap[en];
+            if (!cn) continue;        // 词库没有 → 保持英文
+            el.textContent = cn;
+            el.title = `${cn}（${en}）· 点击添加`;
+            el.classList.add("ecp-has-cn");
+          }
+        })
+        .catch(() => {});
     }
 
     if (it.url) {
@@ -5226,10 +5282,124 @@ function openCharacterPicker(editorComp) {
     state.page = 1;
     load();
   };
+  // ── 搜索框智能提示 ──
+  //
+  // 输入中文时模糊查词库（"长发" → long hair），选中后**填入英文**再搜索，
+  // 因为 animadex 的搜索接口认英文标签，中文直接搜不到东西。
+  // 输入英文时不提示（用户可能就是想搜角色名，直接回车即可）。
+  const sugg = document.createElement("div");
+  sugg.className = "ecp-char-sugg";
+  sugg.style.display = "none";
+  (box.querySelector(".ecp-char-bar") || box).appendChild(sugg);
+
+  let suggTimer = null;
+  let suggItems = [];
+  let suggSel = -1;
+  let suggSeq = 0;
+
+  const hideSugg = () => {
+    sugg.style.display = "none";
+    sugg.innerHTML = "";
+    suggItems = [];
+    suggSel = -1;
+  };
+
+  const renderSugg = () => {
+    sugg.innerHTML = "";
+    if (!suggItems.length) return hideSugg();
+    for (let i = 0; i < suggItems.length; i++) {
+      const it2 = suggItems[i];
+      const row = document.createElement("div");
+      row.className = "ecp-char-sugg-item" + (i === suggSel ? " ecp-on" : "");
+      const en = document.createElement("span");
+      en.className = "ecp-char-sugg-en";
+      en.textContent = it2.en;
+      const cn = document.createElement("span");
+      cn.className = "ecp-char-sugg-cn";
+      cn.textContent = it2.cn || "";
+      row.append(en, cn);
+      row.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        pickSugg(i);
+      });
+      sugg.appendChild(row);
+    }
+    sugg.style.display = "block";
+  };
+
+  const pickSugg = (i) => {
+    const it2 = suggItems[i];
+    if (!it2) return;
+    hideSugg();
+    // 填英文并立即搜索
+    qEl.value = it2.en;
+    state.q = it2.en;
+    state.page = 1;
+    load();
+    qEl.focus();
+  };
+
+  const fetchSugg = () => {
+    const q = qEl.value.trim();
+    // 只在含中文时提示
+    if (!q || !/[\u4e00-\u9fff]/.test(q)) return hideSugg();
+    clearTimeout(suggTimer);
+    suggTimer = setTimeout(async () => {
+      const seq = ++suggSeq;
+      try {
+        const r = await fetch(`/${EXT}/search?q=${encodeURIComponent(q)}&limit=8`);
+        const j = await r.json();
+        if (seq !== suggSeq) return;          // 过期响应
+        if (qEl.value.trim() !== q) return;   // 用户又改了
+        suggItems = (j.results || []).filter((x) => x.en);
+        suggSel = suggItems.length ? 0 : -1;
+        renderSugg();
+      } catch (_) {
+        hideSugg();
+      }
+    }, 160);
+  };
+
+  qEl.addEventListener("input", fetchSugg);
+  qEl.addEventListener("blur", () => setTimeout(hideSugg, 150));
   qEl.addEventListener("keydown", (e) => {
     e.stopPropagation();
+    const open = sugg.style.display === "block" && suggItems.length > 0;
+    if (open) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        suggSel = (suggSel + 1) % suggItems.length;
+        renderSugg();
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        suggSel = (suggSel - 1 + suggItems.length) % suggItems.length;
+        renderSugg();
+        return;
+      }
+      if (e.key === "Tab") {
+        // Tab 补全英文但不搜索，方便继续编辑
+        e.preventDefault();
+        if (suggItems[suggSel]) {
+          qEl.value = suggItems[suggSel].en;
+          hideSugg();
+        }
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (suggSel >= 0 && suggItems[suggSel]) {
+          pickSugg(suggSel);
+        } else {
+          doSearch();
+        }
+        return;
+      }
+    }
     if (e.key === "Enter") { e.preventDefault(); doSearch(); }
-    else if (e.key === "Escape") { e.preventDefault(); close(); }
+    else if (e.key === "Escape") { e.preventDefault(); hideSugg(); }
   });
   box.querySelector('[data-act="search"]')
     .addEventListener("mousedown", (e) => { e.preventDefault(); doSearch(); });
@@ -5256,6 +5426,36 @@ let _charPickerEl = null;
 function closeCharPicker() {
   _charPickerEl?.remove();
   _charPickerEl = null;
+}
+
+/**
+ * 往编辑框末尾追加一个标签（来自角色大图的特征词）。
+ *
+ * 与 apply() 同一套路：先同步插入纯文本并写回 widget，
+ * 再异步升级成词块，保证「立刻执行也有内容」。
+ */
+function appendTagToEditor(editorComp, tag) {
+  const text = String(tag || "").trim();
+  if (!text) return;
+  const ed = editorComp.editor;
+
+  // 补分隔符
+  if (ed.textContent.trim()) {
+    const tail = ed.lastChild;
+    if (tail && tail.nodeType === Node.TEXT_NODE && !tail.textContent.endsWith(", ")) {
+      tail.textContent = tail.textContent.replace(/,\s*$/, "") + ", ";
+    } else {
+      ed.appendChild(document.createTextNode(", "));
+    }
+  }
+  setCaretEnd(ed);
+  const inserted = editorComp.insertRawText(text + ", ");
+  editorComp.syncToWidget(true);
+  editorComp.updateBarInfo();
+  // silent:true —— 转换完成时不要再弹「已转换 N 个标签」，
+  // 那句话会把我们要的「已添加到输入框」覆盖掉。
+  editorComp.convertText(text, { merge: false, silent: true, replaceNode: inserted });
+  toast(`已添加到输入框：${text}`);
 }
 
 /** 把光标放到编辑器末尾 */
