@@ -25,7 +25,7 @@ async def status(request: web.Request) -> web.Response:
         "custom_count": custom_dict.count(),
         "categories": {str(k): v for k, v in CATEGORY_META.items()},
         "translate_backends": [],  # 二期填充，前端据此动态渲染
-        "version": "0.26.0-demo",
+        "version": "0.26.1-demo",
     })
 
 
@@ -982,8 +982,8 @@ async def characters_search(request: web.Request) -> web.Response:
         params = {
             k: request.query.getall(k, []) if k in _MULTI_FILTERS
             else (request.query.get(k, "") or "")
-            for k in ("q", "sort", "page", "copyright", "hair_color",
-                      "hair_length", "eye_color", "gender")
+            for k in ("q", "sort", "page", "seed", "copyright", "hair_color",
+                      "hair_length", "eye_color", "gender", "category", "score")
         }
         params["sort"] = params["sort"] or "count"
         params["page"] = params["page"] or "1"

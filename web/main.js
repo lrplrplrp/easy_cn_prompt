@@ -354,6 +354,14 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
   background:rgba(60,48,18,.85);
 }
 .ecp-char-favbtn { flex:0 0 auto; white-space:nowrap; }
+.ecp-char-sort {
+  flex:0 0 auto;
+  background:#2b313b; color:#dfe6f0; border:1px solid #3a4150;
+  border-radius:4px; padding:5px 6px; font-size:12px; font-family:inherit;
+  cursor:pointer;
+}
+.ecp-char-sort:hover { border-color:#5b78a8; }
+.ecp-char-sort:focus { outline:none; border-color:#5b8dd6; }
 
 /* 触发词标签与特征词共用一套样式 */
 .ecp-char-side-tags .ecp-char-side-tag { white-space:nowrap; }
@@ -4872,6 +4880,15 @@ function openCharacterPicker(editorComp, kind = "characters") {
       <div class="ecp-char-bar">
         <input class="ecp-char-q" type="search" placeholder="搜索角色名 / 作品名…" autocomplete="off">
         <button class="ecp-bar-btn" data-act="search">搜索</button>
+        <select class="ecp-char-sort" title="排序方式">
+          <option value="count">作品数</option>
+          <option value="liked">最受喜欢</option>
+          <option value="favourited">收藏最多</option>
+          <option value="recent">最新</option>
+          <option value="az">名称 A–Z</option>
+          <option value="score" data-artist-only="1">评分</option>
+          <option value="random">随机</option>
+        </select>
         <button class="ecp-bar-btn ecp-char-favbtn" data-act="favs">★ 收藏</button>
       </div>
     </div>
@@ -4911,6 +4928,12 @@ function openCharacterPicker(editorComp, kind = "characters") {
   _charPickerEl = wrap;
 
   const qEl = box.querySelector(".ecp-char-q");
+  const sortEl = box.querySelector(".ecp-char-sort");
+  // 「评分」排序只对艺术家有意义（角色侧 score 是搜索相似度，不是质量分）
+  for (const opt of sortEl.querySelectorAll('option[data-artist-only]')) {
+    opt.hidden = !isArtist;
+    opt.disabled = !isArtist;
+  }
   const gridEl = box.querySelector(".ecp-char-grid");
   const countEl = box.querySelector(".ecp-char-count");
   const pageEl = box.querySelector(".ecp-char-page");
@@ -4927,10 +4950,11 @@ function openCharacterPicker(editorComp, kind = "characters") {
     page: 1,
     pages: 1,
     total: 0,
-    sort: "count",
+    sort: "count",          // 与下拉默认值一致（作品数）
     filters: {},          // facet 名 → Set(值)
     items: [],
     selected: null,       // 当前选中的角色对象
+    seed: null,           // 随机排序的种子（翻页时保持不变）
     favSlugs: new Set(),  // 已收藏的 slug（本地）
     favMode: false,       // 当前是否在「收藏」视图
   };
@@ -5137,6 +5161,7 @@ function openCharacterPicker(editorComp, kind = "characters") {
     const p = new URLSearchParams();
     if (state.q) p.set("q", state.q);
     p.set("sort", state.sort);
+    if (state.sort === "random" && state.seed) p.set("seed", String(state.seed));
     p.set("page", String(state.page));
     for (const [k, set] of Object.entries(state.filters)) {
       for (const v of set) p.append(k, v);
@@ -5589,6 +5614,14 @@ function openCharacterPicker(editorComp, kind = "characters") {
     if (e.key === "Enter") { e.preventDefault(); doSearch(); }
     else if (e.key === "Escape") { e.preventDefault(); hideSugg(); }
   });
+  sortEl.addEventListener("change", () => {
+    state.sort = sortEl.value || "count";
+    state.page = 1;
+    // 随机排序：换一个种子，否则翻页永远是同一批
+    if (state.sort === "random") state.seed = Math.floor(Math.random() * 1e9);
+    load();
+  });
+
   box.querySelector('[data-act="favs"]').addEventListener("mousedown", (e) => {
     e.preventDefault();
     showFavs();
