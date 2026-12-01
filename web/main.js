@@ -337,6 +337,9 @@ body.ecp-dragging-active .ecp-editor { cursor:grabbing; }
 .ecp-char-chip:hover { border-color:#5b78a8; color:#cfd8e6; }
 .ecp-char-chip.ecp-on { background:#3f5271; color:#e6ecf7; border-color:#5b8dd6; }
 
+/* 触发词标签与特征词共用一套样式 */
+.ecp-char-side-tags .ecp-char-side-tag { white-space:nowrap; }
+
 .ecp-char-grid {
   flex:1 1 auto; overflow-y:auto; padding:8px 12px 10px;
   min-height:0;                 /* 允许在 flex 列里收缩并滚动 */
@@ -4990,6 +4993,7 @@ function openCharacterPicker(editorComp) {
       b.title = `${v.count ?? ""} 个`;
       b.dataset.facet = activeTab;
       b.dataset.value = v.value;
+      b.dataset.en = v.value;       // 供翻译回填时定位
       if (state.filters[activeTab]?.has(v.value)) b.classList.add("ecp-on");
       b.addEventListener("mousedown", (e) => {
         e.preventDefault();
@@ -5015,6 +5019,12 @@ function openCharacterPicker(editorComp) {
       vals.appendChild(b);
     }
     paneEl.appendChild(vals);
+
+    // ★ 把分类名翻成中文 ★
+    // 用 v.value（danbooru 标签，如 "blue hair" / "touhou"）查词库，
+    // 查不到的保持原样。作品名的 value 是下划线形式，lookup_en
+    // 会做 _/空格 归一化，两种写法都能命中。
+    fillChipChinese(vals, f.values.map((v) => v.value));
   }
 
   // ── 主加载 ──
@@ -5110,6 +5120,81 @@ function openCharacterPicker(editorComp) {
     updateFoot();
   }
 
+  /**
+   * 异步把筛选项（分类）的中文名回填到 chip 上。
+   * 词库没有的保持英文原样。
+   */
+  function fillChipChinese(host, values) {
+    const token = (state._chipToken = (state._chipToken || 0) + 1);
+    fetch(`/${EXT}/lookup/batch`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: values }),
+    })
+      .then((r) => r.json())
+      .then((j) => {
+        if (token !== state._chipToken) return;   // 已切到别的选项卡
+        if (!j.ok) return;
+        const cnMap = j.map || {};
+        for (const el of host.querySelectorAll(".ecp-char-chip")) {
+          const en = el.dataset.en;
+          if (!en) continue;
+          const cn = cnMap[en];
+          if (!cn) continue;
+          el.textContent = cn;
+          // title 里带上英文，方便确认是哪个标签
+          el.title = `${cn}（${en}）· ${el.title}`;
+        }
+      })
+      .catch(() => {});
+  }
+
+  /** 生成一个「可点击添加」的侧栏标签按钮 */
+  function makeSideTag(editorComp, tag) {
+    const c = document.createElement("button");
+    c.className = "ecp-char-side-tag";
+    c.type = "button";
+    c.textContent = tag;
+    c.dataset.en = tag;
+    c.title = `点击添加到输入框：${tag}`;
+    c.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      appendTagToEditor(editorComp, tag);
+    });
+    return c;
+  }
+
+  /**
+   * 异步把一组标签翻成中文并替换显示。
+   * 词库里**没有的保持英文**（不编造）；切换角色时丢弃过期响应。
+   */
+  function fillTagChinese(wrap, tags, sharedToken) {
+    // ★ token 必须由调用方（renderSide）统一传入 ★
+    // 触发词与特征词会各自调用本函数 —— 如果这里自己递增 token，
+    // 后一次调用会把前一次的响应判为"过期"丢弃，
+    // 表现就是"触发词没翻译成中文"。
+    const token = sharedToken ?? (state._sideToken = (state._sideToken || 0) + 1);
+    fetch(`/${EXT}/lookup/batch`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: tags }),
+    })
+      .then((r) => r.json())
+      .then((j) => {
+        if (token !== state._sideToken) return;
+        if (!j.ok) return;
+        const cnMap = j.map || {};
+        for (const el of wrap.querySelectorAll(".ecp-char-side-tag")) {
+          const en = el.dataset.en;
+          const cn = cnMap[en];
+          if (!cn) continue;              // 词库没有 → 保持英文
+          el.textContent = cn;
+          el.title = `${cn}（${en}）· 点击添加`;
+          el.classList.add("ecp-has-cn");
+        }
+      })
+      .catch(() => {});
+  }
+
   /** 右侧面板：选中角色的大图 + 触发词 / 特征摘要 */
   function renderSide() {
     const it = state.selected;
@@ -5139,6 +5224,9 @@ function openCharacterPicker(editorComp) {
     }
 
     sideInfoEl.innerHTML = "";
+    // 本次渲染的 token：触发词与特征词**共用**，
+    // 切换角色时统一失效（避免两个请求互相把对方判为过期）。
+    const sideToken = (state._sideToken = (state._sideToken || 0) + 1);
     const nm = document.createElement("div");
     nm.className = "ecp-char-side-name";
     nm.textContent = it.name || "";
@@ -5147,15 +5235,19 @@ function openCharacterPicker(editorComp) {
     cp.textContent = it.copyright_name || it.copyright || "";
     sideInfoEl.append(nm, cp);
 
-    // 触发词
+    // 触发词：与特征词一致 —— 拆成多个按钮、翻成中文、可点击添加
     if (it.trigger) {
+      const parts = String(it.trigger).split(",").map((x) => x.trim()).filter(Boolean);
       const t = document.createElement("div");
       t.className = "ecp-char-side-k";
-      t.textContent = "触发词";
-      const v = document.createElement("div");
-      v.className = "ecp-char-side-v";
-      v.textContent = it.trigger;
-      sideInfoEl.append(t, v);
+      t.textContent = `触发词（${parts.length}）· 点击添加`;
+      const wrap = document.createElement("div");
+      wrap.className = "ecp-char-side-tags";
+      for (const tg of parts) {
+        wrap.appendChild(makeSideTag(editorComp, tg));
+      }
+      sideInfoEl.append(t, wrap);
+      fillTagChinese(wrap, parts, sideToken);
     }
 
     // 特征标签：用词库翻成中文，**查不到的保持英文**
@@ -5166,47 +5258,11 @@ function openCharacterPicker(editorComp) {
       t.textContent = `特征（${it.tags.length}）· 点击添加`;
       const wrap = document.createElement("div");
       wrap.className = "ecp-char-side-tags";
-
-      // 先按英文原样渲染，拿到中文后再替换（避免等待期间的空白）
-      const cnMap = {};
-      const tagEls = new Map();
       for (const tg of it.tags) {
-        const c = document.createElement("button");
-        c.className = "ecp-char-side-tag";
-        c.type = "button";
-        c.textContent = tg;
-        c.title = `点击添加到输入框：${tg}`;
-        c.addEventListener("mousedown", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          appendTagToEditor(editorComp, tg);
-        });
-        wrap.appendChild(c);
-        tagEls.set(tg, c);
+        wrap.appendChild(makeSideTag(editorComp, tg));
       }
       sideInfoEl.append(t, wrap);
-
-      // 异步补中文名（失败就保持英文，不影响使用）
-      const token = (state._sideToken = (state._sideToken || 0) + 1);
-      fetch(`/${EXT}/lookup/batch`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items: it.tags }),
-      })
-        .then((r) => r.json())
-        .then((j) => {
-          // 期间用户可能又选了别的角色 —— 过期的响应直接丢弃
-          if (token !== state._sideToken) return;
-          if (!j.ok) return;
-          Object.assign(cnMap, j.map || {});
-          for (const [en, el] of tagEls) {
-            const cn = cnMap[en];
-            if (!cn) continue;        // 词库没有 → 保持英文
-            el.textContent = cn;
-            el.title = `${cn}（${en}）· 点击添加`;
-            el.classList.add("ecp-has-cn");
-          }
-        })
-        .catch(() => {});
+      fillTagChinese(wrap, it.tags, sideToken);
     }
 
     if (it.url) {
