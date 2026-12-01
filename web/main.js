@@ -17,10 +17,22 @@ const STYLE = `
 .ecp-wrap { display:flex; flex-direction:column; width:100%; height:100%; box-sizing:border-box; }
 
 /* 顶部工具条 */
-.ecp-bar { display:flex; align-items:center; gap:6px; padding:0 0 6px; flex:0 0 auto; }
+.ecp-bar {
+  display:flex; align-items:center; gap:6px; padding:0 0 6px; flex:0 0 auto;
+  /* ★ 允许换行 ★
+     按钮数量多（9 个），一行放不下。让它们**整体换到第二行**，
+     而不是挤压每个按钮的宽度 ——
+     挤压会把「翻译未收录」压成 30px 宽、6 个字竖排。 */
+  flex-wrap:wrap;
+  row-gap:4px;
+}
 .ecp-bar-btn {
   background:#33415a; color:#dbe6f5; border:1px solid #46587a; border-radius:4px;
   padding:3px 10px; font-size:11.5px; cursor:pointer; font-family:inherit;
+  /* 文字**永不换行** —— 节点太窄时宁可让工具条横向溢出，
+     也不能把「翻译未收录」压成竖排（每个字一行）。 */
+  white-space:nowrap;
+  flex:0 0 auto;
 }
 .ecp-bar-btn:hover { background:#3f5271; border-color:#5b78a8; }
 .ecp-bar-btn:active { background:#2b3650; }
@@ -1526,9 +1538,10 @@ export class ChunkEditor {
       openDictManager(this);
     });
 
+    // 只显示词块统计（N 个词块 · M 个禁用…），不显示操作提示 ——
+    // 提示文字在窄节点里会挤占按钮空间、把「批量操作」等按钮压成竖排。
     this.barInfo = document.createElement("span");
     this.barInfo.className = "ecp-bar-info";
-    this.barInfo.textContent = "粘贴整段提示词会自动转成词块";
 
     // 角色：打开 animadex 角色库，选中后把提示词填进编辑框
     const btnChar = document.createElement("button");
@@ -6209,6 +6222,10 @@ app.registerExtension({
       const r = onNodeCreated?.apply(this, arguments);
       this.__ecpEditor = new ChunkEditor(this);
       if (this.size[1] < 260) this.size[1] = 260;
+      // 最小宽度：保证工具条里至少能放下最长的一个按钮而不被压扁。
+      // 更宽的按钮组合会**自动换行**（见 .ecp-bar 的 flex-wrap），
+      // 所以这里只需保证单个按钮不被挤成竖排即可。
+      if (this.size[0] < 340) this.size[0] = 340;
       return r;
     };
 
