@@ -3508,10 +3508,6 @@ async function openDictManager(editorComp) {
     <div class="ecp-settings-body">
 
       <section class="ecp-sec">
-        <h4 class="ecp-sec-title">节点设置</h4>
-        <div class="ecp-modal-tip">
-          这些原本在节点上，现在收进这里。<b>每个节点独立保存</b>，改动立即生效。
-        </div>
         <div class="ecp-nodeset"></div>
       </section>
 
@@ -3542,7 +3538,8 @@ async function openDictManager(editorComp) {
         <h4 class="ecp-sec-title">输出格式</h4>
         <div class="ecp-modal-tip">
           标签里的括号是提示词的**权重语法**，不转义会被当成加权解析。
-          开启后输出 <b>unicorn \\(azur lane\\)</b>；关闭则输出 unicorn (azur lane)。
+          开启后输出 <b>unicorn \\(azur lane\\)</b>；关闭则输出 unicorn (azur lane)。<br>
+          <b>经个人测试，anima 建议关闭。</b>
         </div>
         <label class="ecp-esc-row">
           <input type="checkbox" class="ecp-esc-chk">
