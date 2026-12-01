@@ -5252,16 +5252,9 @@ function openCharacterPicker(editorComp) {
     // ⚠️ 必须用 merge:false + replaceNode：
     //    否则 convertText 会在末尾**再追加一遍**，
     //    结果变成"纯文本 + 词块"重复两遍。
+    // ★ 同样不要手动补 ", " —— 词块序列化时自带尾逗号，
+    //    再插分隔符会变成 "chunk>,, <chunk>"（多一个逗号+空格）。
     const ed = editorComp.editor;
-    // 与已有内容之间补一个分隔符
-    if (ed.textContent.trim()) {
-      const tail = ed.lastChild;
-      if (tail && tail.nodeType === Node.TEXT_NODE && !tail.textContent.endsWith(", ")) {
-        tail.textContent = tail.textContent.replace(/,\s*$/, "") + ", ";
-      } else {
-        ed.appendChild(document.createTextNode(", "));
-      }
-    }
     setCaretEnd(ed);
     const inserted = editorComp.insertRawText(text + ", ");
     editorComp.syncToWidget(true);
@@ -5439,15 +5432,11 @@ function appendTagToEditor(editorComp, tag) {
   if (!text) return;
   const ed = editorComp.editor;
 
-  // 补分隔符
-  if (ed.textContent.trim()) {
-    const tail = ed.lastChild;
-    if (tail && tail.nodeType === Node.TEXT_NODE && !tail.textContent.endsWith(", ")) {
-      tail.textContent = tail.textContent.replace(/,\s*$/, "") + ", ";
-    } else {
-      ed.appendChild(document.createTextNode(", "));
-    }
-  }
+  // ★ 不要手动补 ", " ★
+  // serializeChunk() 给每个词块**自带尾逗号**，
+  // 再插一个 ", " 文本节点就会变成 "chunk>,, <chunk>"
+  // —— 表现为"前面总是多一个逗号和空格"。
+  // 词块与文本之间的分隔完全交给序列化处理即可。
   setCaretEnd(ed);
   const inserted = editorComp.insertRawText(text + ", ");
   editorComp.syncToWidget(true);
