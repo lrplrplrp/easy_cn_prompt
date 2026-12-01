@@ -1133,19 +1133,33 @@ function currentTextNode(editor) {
 }
 
 /**
- * 取光标左侧的"当前词片段"。
- * 决议 ④：仅英文逗号、中文逗号、换行终止；空格**不**终止。
+ * 找出「最后一个分隔符」的位置。
+ *
+ * ⚠️ 中文逗号是否算分隔符**取决于 auto_comma 开关**：
+ *   · 开启：中文逗号会被自动换成英文逗号，理应算分隔符
+ *   · 关闭：中文逗号是**普通文字**（用户明确要求不干预），不能算分隔符
+ *     否则「长发，双马尾,」只会把「双马尾」包进词块，
+ *     「长发，」被留在外面 —— 用户反馈的正是这个问题。
+ *
+ * @param {string} text 待扫描文本
+ * @param {boolean} cnIsSep 中文逗号是否算分隔符
  */
-function currentQuery(editor) {
+function lastSeparatorIndex(text, cnIsSep) {
+  let idx = Math.max(text.lastIndexOf(","), text.lastIndexOf("\n"));
+  if (cnIsSep) idx = Math.max(idx, text.lastIndexOf("，"));
+  return idx;
+}
+
+/**
+ * 取光标左侧的"当前词片段"。
+ * 决议 ④：仅英文逗号、中文逗号（视 auto_comma）、换行终止；空格**不**终止。
+ */
+function currentQuery(editor, cnIsSep = true) {
   const node = currentTextNode(editor);
   if (!node) return "";
   const off = window.getSelection().getRangeAt(0).startOffset;
   const left = node.textContent.slice(0, off);
-  const idx = Math.max(
-    left.lastIndexOf(","),
-    left.lastIndexOf("，"),
-    left.lastIndexOf("\n")
-  );
+  const idx = lastSeparatorIndex(left, cnIsSep);
   return left.slice(idx + 1).replace(/\u200B/g, "").trim();
 }
 
@@ -1202,8 +1216,9 @@ function toggleDisabled(span) {
 /* ------------------------------------------------------------------ */
 
 class Autocomplete {
-  constructor(editor) {
+  constructor(editor, owner = null) {
     this.editor = editor;
+    this.owner = owner;      // ChunkEditor，用来读 auto_comma 等节点设置
     this.el = null;
     this.items = [];
     this.sel = 0;
@@ -1238,6 +1253,12 @@ class Autocomplete {
     window.addEventListener("wheel", this._onWheelInPanel, { capture: true, passive: true });
   }
 
+  /** 中文逗号是否算分隔符（跟随节点的 auto_comma 开关） */
+  _cnIsSep() {
+    const w = this.owner?.node?.widgets?.find((x) => x.name === "auto_comma");
+    return !w || w.value === "开启";     // 找不到控件时按开启处理
+  }
+
   onInput(e) {
     // 组合期间不搜索：拼音还没上屏，搜出来的是拼音串，没有意义。
     if (this.composing || e?.isComposing) return;
@@ -1246,7 +1267,7 @@ class Autocomplete {
   }
 
   async refresh() {
-    const q = currentQuery(this.editor);
+    const q = currentQuery(this.editor, this._cnIsSep());
     if (!q) return this.hide();
     if (q === this.query && this.el) return;
     this.query = q;
@@ -1390,7 +1411,8 @@ class Autocomplete {
 
     const off = window.getSelection().getRangeAt(0).startOffset;
     const left = node.textContent.slice(0, off);
-    const idxSep = Math.max(left.lastIndexOf(","), left.lastIndexOf("，"), left.lastIndexOf("\n"));
+    // 中文逗号是否算分隔符跟随 auto_comma（关闭时它是普通文字）
+    const idxSep = lastSeparatorIndex(left, this._cnIsSep());
     const start = idxSep + 1;
 
     // item 为 null 表示「未收录」：按用户原文成块，英文=原文，标为 unlisted
@@ -1573,7 +1595,7 @@ export class ChunkEditor {
     this.editor.dataset.placeholder = "输入中文或英文，自动提示 Danbooru 标签…（粘贴整段提示词会自动拆分）";
     this.root.appendChild(this.editor);
 
-    this.ac = new Autocomplete(this.editor);
+    this.ac = new Autocomplete(this.editor, this);
     this._syncing = false;
     this._wiredText = null;
     this._composing = false;
@@ -2712,7 +2734,9 @@ export class ChunkEditor {
     if (!this.autoCommaOn() && text[off - 1] === "，") return;   // 双保险
 
     const left = text.slice(0, off - 1);
-    const idxSep = Math.max(left.lastIndexOf(","), left.lastIndexOf("，"), left.lastIndexOf("\n"));
+    // ★ 中文逗号是否算分隔符，跟随 auto_comma ★
+    // 关闭时中文逗号是普通文字，「长发，双马尾,」应整段成块。
+    const idxSep = lastSeparatorIndex(left, this.autoCommaOn());
     const seg = left.slice(idxSep + 1).trim();
     if (!seg || seg.length > 60) return;
 
