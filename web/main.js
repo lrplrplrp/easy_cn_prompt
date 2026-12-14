@@ -14,7 +14,12 @@ const EXT = "easy_cn_prompt";
 const LOG = (...a) => console.log("[EasyCNPrompt]", ...a);
 
 const STYLE = `
-.ecp-wrap { display:flex; flex-direction:column; width:100%; height:100%; box-sizing:border-box; }
+.ecp-wrap {
+  display:flex; flex-direction:column;
+  width:100%; height:100%; min-height:0; box-sizing:border-box;
+}
+/* 编辑器容器（bar 与 editor 的父层）也要能撑满 */
+.ecp-wrap > .ecp-editor { min-height:0; }
 
 /* 顶部工具条 */
 .ecp-bar {
@@ -48,7 +53,9 @@ const STYLE = `
 .ecp-bar-info { margin-left:auto; color:#7b8496; font-size:11px; white-space:nowrap; }
 
 .ecp-editor {
-  flex:1 1 auto; min-height:96px; overflow-y:auto; outline:none;
+  /* flex:1 让它吃掉容器的剩余高度；
+     min-height 只保证不被压扁到看不见，不限制变高。 */
+  flex:1 1 auto; min-height:72px; overflow-y:auto; outline:none;
   background:#1a1a1e; color:#e8e8ec; border:1px solid #3a3a44; border-radius:6px;
   padding:8px 10px; font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;
   font-size:13px; line-height:1.9; white-space:pre-wrap; word-break:break-word;
@@ -2118,7 +2125,22 @@ export class ChunkEditor {
       setValue: (v) => this.setValue(v),
       serializeValue: () => undefined,
     });
-    this.domWidget.computeSize = (width) => [width, 190];
+    // ★ 让编辑框高度跟随节点 ★
+    //
+    // ComfyUI 前端 1.6x 起的尺寸规则（见 litegraph 的 measureWidget）：
+    //   widget.computeSize 存在 → 判为 **kind:"fixed"**（高度写死，不随节点变）
+    //   widget.computeLayoutSize 存在 → 判为 **kind:"growable"**（可伸缩）
+    //
+    // 所以这里**不能**再用 computeSize（旧版那样写死 190，
+    // 节点拉高后输入框纹丝不动、下方一大片空白），
+    // 必须改用 computeLayoutSize 声明"我能长多高"。
+    delete this.domWidget.computeSize;
+    this.domWidget.computeLayoutSize = () => ({
+      minHeight: 140,          // 太小会挤掉工具条
+      minWidth: 200,
+      maxHeight: 1e6,          // 允许随节点一直变高
+      maxWidth: 1e6,
+    });
     try {
       Object.defineProperty(this.domWidget, "value", {
         configurable: true,
@@ -6247,6 +6269,42 @@ app.registerExtension({
       // 更宽的按钮组合会**自动换行**（见 .ecp-bar 的 flex-wrap），
       // 所以这里只需保证单个按钮不被挤成竖排即可。
       if (this.size[0] < 340) this.size[0] = 340;
+
+      // ★ 节点改尺寸时让 DOM widget 跟着重排 ★
+      // computeSize 只负责"报多高"，真正生效还要前端重新布局。
+      // 这里在 setSize 之后主动触发一次，输入框才会随节点变高。
+      const self = this;
+      const origSetSize = this.setSize?.bind(this);
+      if (origSetSize) {
+        this.setSize = function (size) {
+          const out = origSetSize(size);
+          try {
+            const ed = self.__ecpEditor;
+            if (ed?.domWidget) {
+              // 清掉可能存在的缓存高度，迫使前端重新问 computeSize
+              ed.domWidget._size = null;
+              ed.domWidget.size = null;
+            }
+            app.graph?.setDirtyCanvas?.(true, true);
+          } catch (_) { /* noop */ }
+          return out;
+        };
+      }
+      return r;
+    };
+
+    // 兜底：部分前端版本改尺寸走 onResize
+    const onResize = nodeType.prototype.onResize;
+    nodeType.prototype.onResize = function (size) {
+      const r = onResize?.apply(this, arguments);
+      try {
+        const ed = this.__ecpEditor;
+        if (ed?.domWidget) {
+          ed.domWidget._size = null;
+          ed.domWidget.size = null;
+        }
+        app.graph?.setDirtyCanvas?.(true, true);
+      } catch (_) { /* noop */ }
       return r;
     };
 
